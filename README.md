@@ -41,6 +41,8 @@
 | 🟢 **Xbox status** | Shows whether the console is on, read from the network. |
 | ⏻ **Turn on / off** | Wakes the console, alone or together with a screen mode, and turns it off. It goes through Xbox Live, like the Xbox phone app, after a one-time Microsoft sign-in. |
 
+At the bottom of the window, a **Liquid Glass slider** like the one in System Settings sets how see-through the controls are, from clear to dark, and a picture button puts an image of your own behind them.
+
 The window reads the real state of the monitor every time it opens, so it always shows what is on screen, also after you used the monitor's own buttons. English and Italian, following the system language.
 
 ## ✅ Requirements

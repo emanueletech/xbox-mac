@@ -50,6 +50,10 @@ enum Mode: String, CaseIterable, Identifiable {
         UserDefaults.standard.set(url.path, forKey: "background"); picture = NSImage(contentsOf: url)
     }
     func removeBackground() { UserDefaults.standard.set("", forKey: "background"); picture = nil }
+    // How see-through the glass is, from the slider in the window: 0 clear ... 1 dark. Kept in the app's preferences.
+    @Published var glass: Double = Double(arg("--glass") ?? "") ?? (UserDefaults.standard.object(forKey: "glass") as? Double ?? 0.3) {
+        didSet { UserDefaults.standard.set(glass, forKey: "glass") }
+    }
     @Published var busy = true
     @Published var note = t("Reading the monitor…", "Leggo lo stato…")
     private var offInARow = 0
@@ -157,17 +161,21 @@ struct Backdrop: View {
     }
 }
 
-// Liquid Glass, the system's own: no fills or tints added on top, so it diffuses whatever is behind it and
-// gets its edge and highlights from the system. Only the selected tile is tinted.
-// ImageRenderer cannot draw it, so snapshots use a look-alike fill instead.
+// Liquid Glass, the system's own, so it diffuses whatever is behind it and gets its edge and highlights
+// from the system. `level` is the window's own slider, like the one in System Settings: 0 is clear glass,
+// then regular glass, then regular glass darkened more and more. Only the selected tile has a colour.
+// ImageRenderer cannot draw glass, so snapshots use a look-alike fill instead.
 nonisolated(unsafe) var snapshotting = false
 extension View {
-    @ViewBuilder func glass(_ shape: RoundedRectangle, tint: Color? = nil, interactive: Bool = false) -> some View {
+    @ViewBuilder func glass(_ shape: RoundedRectangle, level: Double, tint: Color? = nil, interactive: Bool = false) -> some View {
+        let dark = max(0, level - 0.3) * 0.95
         if snapshotting {
-            background { shape.fill(faintFill); shape.fill(Color.black.opacity(0.3)); if let tint { shape.fill(tint) } }
+            background { shape.fill(Color.black.opacity(0.08 + level * 0.55)); if let tint { shape.fill(tint) } }
                 .overlay(shape.strokeBorder(faintEdge, lineWidth: 1))
+        } else if level < 0.15 {
+            glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape)
         } else {
-            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+            glassEffect(Glass.regular.tint(tint ?? (dark > 0 ? backColor.opacity(dark) : nil)).interactive(interactive), in: shape)
         }
     }
 }
@@ -207,7 +215,7 @@ struct MiniScreen: View {
 }
 
 struct Tile: View {
-    let mode: Mode, selected: Bool, xboxLeft: Bool, action: () -> Void
+    let mode: Mode, selected: Bool, xboxLeft: Bool, level: Double, action: () -> Void
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let colors = mode == .split && !xboxLeft ? Array(mode.colors.reversed()) : mode.colors
@@ -227,7 +235,7 @@ struct Tile: View {
             .contentShape(shape)
         }
         .buttonStyle(Pressed())
-        .glass(shape, tint: selected ? mode.colors[1].opacity(0.32) : nil, interactive: true)
+        .glass(shape, level: level, tint: selected ? mode.colors[1].opacity(0.32) : nil, interactive: true)
         .background { if selected { shape.fill(mode.colors[1]).blur(radius: 18).opacity(0.35) } }
         .animation(.easeInOut(duration: 0.25), value: selected)
     }
@@ -248,7 +256,7 @@ struct Content: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 12) {
                     ForEach(Mode.allCases) { mode in
-                        Tile(mode: mode, selected: m.mode == mode, xboxLeft: m.xboxLeft) { m.set(mode) }
+                        Tile(mode: mode, selected: m.mode == mode, xboxLeft: m.xboxLeft, level: m.glass) { m.set(mode) }
                     }
                 }
             }
@@ -273,7 +281,7 @@ struct Content: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
-            .glass(row)
+            .glass(row, level: m.glass)
 
             let canSwap = m.mode == .split && !m.busy
             HStack(spacing: 12) {
@@ -293,13 +301,20 @@ struct Content: View {
                 .buttonStyle(Pressed()).disabled(!canSwap).opacity(canSwap ? 1 : 0.4)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
-            .glass(row)
+            .glass(row, level: m.glass)
 
             HStack(spacing: 8) {
                 if m.busy { ProgressView().controlSize(.small) }
                 Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(m.picture != nil ? 0.95 : 0.6))
                     .shadow(color: .black.opacity(m.picture != nil ? 0.6 : 0), radius: 3)   // it sits straight on the picture
                 Spacer(minLength: 0)
+                if !snapshotting {   // the Liquid Glass slider, as in System Settings: clear on the left, dark on the right
+                    Image(systemName: "square.on.square").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
+                    Slider(value: $m.glass, in: 0...1).controlSize(.mini).frame(width: 110)
+                        .help(t("Liquid Glass: how see-through the controls are", "Liquid Glass: quanto sono trasparenti i comandi"))
+                    Image(systemName: "square.fill.on.square.fill").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
+                        .padding(.trailing, 8)
+                }
                 if !snapshotting { Menu {
                     Button(t("Choose a background…", "Scegli uno sfondo…")) { m.chooseBackground() }
                     if m.picture != nil { Button(t("Remove the background", "Togli lo sfondo")) { m.removeBackground() } }
