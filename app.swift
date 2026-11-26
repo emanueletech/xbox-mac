@@ -61,6 +61,7 @@ enum Mode: String, CaseIterable, Identifiable {
     func swap() {
         guard mode == .split, !busy else { return }
         busy = true; note = t("Swapping the two halves…", "Scambio i due lati…")
+        xboxLeft.toggle()   // shown at once, so the picture moves with the screen; the refresh puts it back if the swap fails
         Task.detached {
             let failed = run("swap") == "failed"
             await MainActor.run { self.refresh(then: failed ? t("The monitor ignored the swap: try again.", "Il monitor ha ignorato lo scambio: riprova.") : "") }
@@ -134,10 +135,17 @@ struct MiniScreen: View {
     let mode: Mode
     var xboxLeft = true
     var body: some View {
-        HStack(spacing: 2) {
-            if mode != .mac && xboxLeft { half(green, "gamecontroller.fill") }
-            if mode != .xbox { half(violet, "apple.logo") }
-            if mode == .split && !xboxLeft { half(green, "gamecontroller.fill") }
+        GeometryReader { g in
+            let gap: CGFloat = 2, w = (g.size.width - gap) / 2
+            ZStack(alignment: .leading) {
+                if mode == .split {   // both halves are laid out by offset, so a swap slides them past each other
+                    half(green, "gamecontroller.fill").frame(width: w).offset(x: xboxLeft ? 0 : w + gap)
+                    half(violet, "apple.logo").frame(width: w).offset(x: xboxLeft ? w + gap : 0)
+                } else {
+                    half(mode == .mac ? violet : green, mode == .mac ? "apple.logo" : "gamecontroller.fill")
+                }
+            }
+            .animation(.spring(duration: 0.6, bounce: 0.3), value: xboxLeft)
         }
         .padding(3)
         .background(Color.black, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
