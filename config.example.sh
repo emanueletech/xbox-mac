@@ -17,8 +17,6 @@ XBOX_IP=
 XBOX_INPUT=17
 MAC_INPUT=16
 
-# Look of the window: glass (default) or sunset (evening sky, palm trees, neon colours).
-THEME=glass
 # A picture of your own behind the window (any image file), instead of the drawn backdrop.
 BACKGROUND=
 

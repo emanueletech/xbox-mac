@@ -2,6 +2,7 @@
 // Built with the Command Line Tools only, so no macro property wrappers (@State, @Observable).
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
 func arg(_ name: String) -> String? { args.firstIndex(of: name).flatMap { args.count > $0 + 1 ? args[$0 + 1] : nil } }
@@ -36,6 +37,19 @@ enum Mode: String, CaseIterable, Identifiable {
     @Published var consoleOn = false
     @Published var xboxLeft = true
     @Published var signedIn = false
+    // A picture of your own behind the window: picked from the window (kept in the app's preferences),
+    // or BACKGROUND in the settings file.
+    @Published var picture: NSImage? = {
+        let path = arg("--background") ?? UserDefaults.standard.string(forKey: "background") ?? run("background")
+        return path.isEmpty ? nil : NSImage(contentsOfFile: path)
+    }()
+    func chooseBackground() {
+        let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]
+        panel.message = t("Choose a picture for the background", "Scegli un'immagine per lo sfondo")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        UserDefaults.standard.set(url.path, forKey: "background"); picture = NSImage(contentsOf: url)
+    }
+    func removeBackground() { UserDefaults.standard.set("", forKey: "background"); picture = nil }
     @Published var busy = true
     @Published var note = t("Reading the monitor…", "Leggo lo stato…")
     private var offInARow = 0
@@ -117,60 +131,21 @@ enum Mode: String, CaseIterable, Identifiable {
 
 func hex(_ h: UInt32) -> Color { Color(red: Double((h >> 16) & 255) / 255, green: Double((h >> 8) & 255) / 255, blue: Double(h & 255) / 255) }
 
-// Two looks, picked with THEME in the settings file: "glass" (default) and "sunset" (a warm evening sky,
-// palm trees, neon colours).
-let sunset = (arg("--theme") ?? run("theme")) == "sunset"
-let xboxColors = sunset ? [hex(0x00a99d), hex(0x35f0cd)] : [hex(0x0e7a2a), hex(0x35d862)]
-let macColors = sunset ? [hex(0xff2e93), hex(0xff8a45)] : [hex(0x2f6bff), hex(0x9a5cff)]
-// BACKGROUND in the settings file: a picture of your own behind the window, instead of the drawn backdrop.
-let picture: NSImage? = { let p = arg("--background") ?? run("background"); return p.isEmpty ? nil : NSImage(contentsOfFile: p) }()
-let faintEdge = Color.white.opacity(sunset || picture != nil ? 0.22 : 0.13)
-let faintFill = picture != nil ? Color.black.opacity(0.42) : sunset ? hex(0x1a0b3d).opacity(0.38) : Color.white.opacity(0.06)
-let backColor = sunset ? hex(0x1a0b3d) : hex(0x14151b)
-func titleFont(_ size: CGFloat) -> Font { .system(size: size, weight: sunset ? .heavy : .semibold) }
+let xboxColors = [hex(0x0e7a2a), hex(0x35d862)], macColors = [hex(0x2f6bff), hex(0x9a5cff)]
+let faintEdge = Color.white.opacity(0.13), faintFill = Color.white.opacity(0.06), backColor = hex(0x14151b)
 
-struct Palm: Shape {
-    func path(in r: CGRect) -> Path {
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * r.width, y: r.minY + y * r.height) }
-        var path = Path()
-        path.move(to: p(0.44, 1)); path.addQuadCurve(to: p(0.53, 0.33), control: p(0.40, 0.62))   // trunk
-        path.addLine(to: p(0.58, 0.33)); path.addQuadCurve(to: p(0.54, 1), control: p(0.50, 0.62)); path.closeSubpath()
-        let fronds: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [   // tip, outer curve, inner curve
-            (0.00, 0.54, 0.16, 0.08, 0.24, 0.25), (0.03, 0.26, 0.26, 0.04, 0.30, 0.19), (0.27, 0.02, 0.42, 0.05, 0.46, 0.17),
-            (0.80, 0.00, 0.62, 0.05, 0.67, 0.17), (1.00, 0.24, 0.80, 0.05, 0.78, 0.19), (0.98, 0.58, 0.90, 0.10, 0.80, 0.27),
-            (0.34, 0.52, 0.37, 0.25, 0.46, 0.37), (0.75, 0.54, 0.74, 0.27, 0.64, 0.38)]
-        for f in fronds {
-            path.move(to: p(0.55, 0.32)); path.addQuadCurve(to: p(f.0, f.1), control: p(f.2, f.3))
-            path.addQuadCurve(to: p(0.55, 0.32), control: p(f.4, f.5)); path.closeSubpath()
-        }
-        return path
+extension Mode {
+    var colors: [Color] {
+        switch self { case .mac: macColors; case .split: [xboxColors[1], macColors[1]]; case .xbox: xboxColors }
     }
 }
 
 struct Backdrop: View {
+    let picture: NSImage?
     var body: some View {
         if let picture {
             GeometryReader { g in
-                ZStack {
-                    Image(nsImage: picture).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
-                    LinearGradient(colors: [.clear, Color.black.opacity(0.4)], startPoint: .center, endPoint: .bottom)   // keeps the controls readable
-                }
-            }
-        } else if sunset {
-            GeometryReader { g in
-                let w = g.size.width, h = g.size.height, night = hex(0x150827)
-                ZStack {
-                    LinearGradient(stops: [.init(color: hex(0x1a0b3d), location: 0), .init(color: hex(0x4f1877), location: 0.36),
-                                           .init(color: hex(0xb8237f), location: 0.64), .init(color: hex(0xff6240), location: 0.86),
-                                           .init(color: hex(0xffc15e), location: 1)], startPoint: .top, endPoint: .bottom)
-                    Circle().fill(hex(0xffd36e).opacity(0.45)).frame(width: 320, height: 320).blur(radius: 50).position(x: w / 2, y: h - 10)
-                    Circle().fill(LinearGradient(colors: [hex(0xfff3b0), hex(0xff9a3d)], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 140, height: 140).position(x: w / 2, y: h - 8)
-                    Rectangle().fill(night).frame(height: 14).position(x: w / 2, y: h - 7)   // the shore
-                    Palm().fill(night).frame(width: 130, height: 180).position(x: 50, y: h - 96)
-                    Palm().fill(night).frame(width: 84, height: 118).position(x: 118, y: h - 64)
-                    Palm().fill(night).frame(width: 110, height: 152).scaleEffect(x: -1).position(x: w - 44, y: h - 82)
-                }
+                Image(nsImage: picture).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
             }
         } else {
             ZStack {
@@ -182,21 +157,17 @@ struct Backdrop: View {
     }
 }
 
-extension Mode {
-    var colors: [Color] {
-        switch self { case .mac: macColors; case .split: [xboxColors[1], macColors[1]]; case .xbox: xboxColors }
-    }
-}
-
-// Liquid Glass. ImageRenderer cannot draw it, so snapshots use a look-alike fill instead.
+// Liquid Glass, the system's own: no fills or tints added on top, so it diffuses whatever is behind it and
+// gets its edge and highlights from the system. Only the selected tile is tinted.
+// ImageRenderer cannot draw it, so snapshots use a look-alike fill instead.
 nonisolated(unsafe) var snapshotting = false
 extension View {
     @ViewBuilder func glass(_ shape: RoundedRectangle, tint: Color? = nil, interactive: Bool = false) -> some View {
         if snapshotting {
-            background { shape.fill(faintFill); if let tint { shape.fill(tint) } }
+            background { shape.fill(faintFill); shape.fill(Color.black.opacity(0.3)); if let tint { shape.fill(tint) } }
                 .overlay(shape.strokeBorder(faintEdge, lineWidth: 1))
         } else {
-            glassEffect(Glass.regular.tint(tint ?? (sunset || picture != nil ? faintFill : nil)).interactive(interactive), in: shape)
+            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
         }
     }
 }
@@ -246,9 +217,9 @@ struct Tile: View {
                 MiniScreen(mode: mode, xboxLeft: xboxLeft).frame(width: 104, height: 46).opacity(selected ? 1 : 0.7)
                 HStack(spacing: 5) {
                     if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
-                    Text(mode.title(xboxLeft: xboxLeft)).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil)
+                    Text(mode.title(xboxLeft: xboxLeft)).font(.system(size: 13, weight: .semibold))
                 }
-                .foregroundStyle(Color.white.opacity(selected ? 1 : picture != nil ? 0.85 : 0.6))
+                .foregroundStyle(Color.white.opacity(selected ? 1 : 0.7))
             }
             .frame(maxWidth: .infinity).padding(.vertical, 18)
             // the ring is part of the label: an overlay outside the glass is not drawn on screen
@@ -288,7 +259,7 @@ struct Content: View {
                 Image(systemName: "xbox.logo").font(.system(size: 26))
                     .foregroundStyle(m.consoleOn ? xboxColors[1] : Color.white.opacity(0.45))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Xbox").font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil).foregroundStyle(.white)
+                    Text("Xbox").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                     Text(m.consoleOn ? t("On", "Accesa") : t("Off", "Spenta")).font(.system(size: 11, weight: .medium))
                         .foregroundStyle(m.consoleOn ? xboxColors[1] : Color.white.opacity(0.5))
                 }
@@ -309,7 +280,7 @@ struct Content: View {
                 Image(systemName: "arrow.left.arrow.right").font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.75)).frame(width: 30)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t("Sides", "Lati")).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil).foregroundStyle(.white)
+                    Text(t("Sides", "Lati")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                     Text(m.xboxLeft ? t("Xbox left · Mac right", "Xbox a sinistra · Mac a destra") : t("Mac left · Xbox right", "Mac a sinistra · Xbox a destra"))
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.5))
                 }
@@ -326,21 +297,24 @@ struct Content: View {
 
             HStack(spacing: 8) {
                 if m.busy { ProgressView().controlSize(.small) }
-                Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(0.6))
+                Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(m.picture != nil ? 0.95 : 0.6))
+                    .shadow(color: .black.opacity(m.picture != nil ? 0.6 : 0), radius: 3)   // it sits straight on the picture
+                Spacer(minLength: 0)
+                if !snapshotting { Menu {
+                    Button(t("Choose a background…", "Scegli uno sfondo…")) { m.chooseBackground() }
+                    if m.picture != nil { Button(t("Remove the background", "Togli lo sfondo")) { m.removeBackground() } }
+                } label: {
+                    Image(systemName: "photo").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.white.opacity(0.75))
+                        .shadow(color: .black.opacity(m.picture != nil ? 0.6 : 0), radius: 3)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(t("Background", "Sfondo")) }
             }
-            .frame(height: 16)
+            .frame(height: 18)
         }
-        // with a picture the controls sit low, so its upper part shows
-        .padding(.horizontal, 20).padding(.top, picture != nil ? 230 : 44).padding(.bottom, sunset && picture == nil ? 92 : 16)
+        .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, 16)
         .frame(width: 470)
-        .overlay(alignment: .top) {
-            if sunset {   // a wordmark in the title bar
-                Text("XBOX + MAC").font(.system(size: 19, weight: .black)).italic().kerning(1.5)
-                    .foregroundStyle(LinearGradient(colors: [hex(0xff4fa3), hex(0xff8a45), hex(0xffd36e)], startPoint: .leading, endPoint: .trailing))
-                    .shadow(color: hex(0xff2e93).opacity(0.7), radius: 8).padding(.top, 11)
-            }
-        }
-        .background { Backdrop().ignoresSafeArea() }
+        .background { Backdrop(picture: m.picture).ignoresSafeArea() }
     }
 }
 

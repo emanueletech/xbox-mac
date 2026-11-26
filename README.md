@@ -92,12 +92,7 @@ The sign-in is kept as a refresh token in your login keychain (item `xbox-mac`);
 | `XBOX_INPUT` | Monitor input of the Xbox: `17` HDMI 1, `18` HDMI 2. |
 | `MAC_INPUT` | Monitor input of the Mac: `16` USB-C, `15` DisplayPort. |
 | `XBOX_CHECK` | `0` skips the check that the console is on, for a console the Mac cannot see on the network. |
-| `THEME` | Look of the window: `glass` (default) or `sunset`. |
-| `BACKGROUND` | Path of a picture of your own to put behind the window, instead of the drawn backdrop. |
-
-<p align="center">
-  <img src="docs/screenshot-sunset.png" width="60%" alt="The sunset theme: evening sky, palm trees, neon colours" />
-</p>
+| `BACKGROUND` | Path of a picture of your own to put behind the window, instead of the drawn backdrop. The same can be done from the window, with the small picture button at the bottom right. The controls are the system's Liquid Glass, so they pick up its colours. |
 
 If the Xbox half stays black with the console on, swap `17` and `18`: some units number the two HDMI ports the other way round.
 
