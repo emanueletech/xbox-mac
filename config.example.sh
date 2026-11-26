@@ -19,6 +19,8 @@ MAC_INPUT=16
 
 # Look of the window: glass (default) or sunset (evening sky, palm trees, neon colours).
 THEME=glass
+# A picture of your own behind the window (any image file), instead of the drawn backdrop.
+BACKGROUND=
 
 # 0 = do not check that the console is on before showing it (for a console the Mac cannot see on the network).
 XBOX_CHECK=1

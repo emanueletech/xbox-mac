@@ -93,6 +93,7 @@ The sign-in is kept as a refresh token in your login keychain (item `xbox-mac`);
 | `MAC_INPUT` | Monitor input of the Mac: `16` USB-C, `15` DisplayPort. |
 | `XBOX_CHECK` | `0` skips the check that the console is on, for a console the Mac cannot see on the network. |
 | `THEME` | Look of the window: `glass` (default) or `sunset`. |
+| `BACKGROUND` | Path of a picture of your own to put behind the window, instead of the drawn backdrop. |
 
 <p align="center">
   <img src="docs/screenshot-sunset.png" width="60%" alt="The sunset theme: evening sky, palm trees, neon colours" />

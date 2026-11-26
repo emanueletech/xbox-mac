@@ -20,7 +20,7 @@
 typeset -F SECONDS
 D="${0:A:h}/ddc"
 X="${0:A:h}/xbl"
-XBOX_ID= XBOX_IP= XBOX_INPUT=17 MAC_INPUT=16 XBOX_CHECK=1 XBL_CLIENT_ID= XBL_CLIENT_SECRET= XBL_REDIRECT= THEME=glass
+XBOX_ID= XBOX_IP= XBOX_INPUT=17 MAC_INPUT=16 XBOX_CHECK=1 XBL_CLIENT_ID= XBL_CLIENT_SECRET= XBL_REDIRECT= THEME=glass BACKGROUND=
 CONF="${XBOX_MAC_CONFIG:-$HOME/.config/xbox-mac/config.sh}"
 [[ -f "$CONF" ]] && source "$CONF"
 export XBL_CLIENT_ID XBL_CLIENT_SECRET XBL_REDIRECT
@@ -129,6 +129,7 @@ case "${1:-status}" in
   mac|split|xbox|wake|off|swap|sides) $1 ;;
   login|signed) "$X" $1 ;;
   theme) echo $THEME ;;
+  background) echo ${BACKGROUND/#\~/$HOME} ;;
   status) stato ;;
   right) [[ "$2" == (mac|xbox) ]] && { RIGHT=$2; save; echo "right: $RIGHT"; } ;;
   console) "$D" xboxstatus $XBOX_IP && echo on || echo off ;;

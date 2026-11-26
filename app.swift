@@ -122,8 +122,10 @@ func hex(_ h: UInt32) -> Color { Color(red: Double((h >> 16) & 255) / 255, green
 let sunset = (arg("--theme") ?? run("theme")) == "sunset"
 let xboxColors = sunset ? [hex(0x00a99d), hex(0x35f0cd)] : [hex(0x0e7a2a), hex(0x35d862)]
 let macColors = sunset ? [hex(0xff2e93), hex(0xff8a45)] : [hex(0x2f6bff), hex(0x9a5cff)]
-let faintEdge = Color.white.opacity(sunset ? 0.22 : 0.13)
-let faintFill = sunset ? hex(0x1a0b3d).opacity(0.38) : Color.white.opacity(0.06)
+// BACKGROUND in the settings file: a picture of your own behind the window, instead of the drawn backdrop.
+let picture: NSImage? = { let p = arg("--background") ?? run("background"); return p.isEmpty ? nil : NSImage(contentsOfFile: p) }()
+let faintEdge = Color.white.opacity(sunset || picture != nil ? 0.22 : 0.13)
+let faintFill = picture != nil ? Color.black.opacity(0.42) : sunset ? hex(0x1a0b3d).opacity(0.38) : Color.white.opacity(0.06)
 let backColor = sunset ? hex(0x1a0b3d) : hex(0x14151b)
 func titleFont(_ size: CGFloat) -> Font { .system(size: size, weight: sunset ? .heavy : .semibold) }
 
@@ -147,7 +149,14 @@ struct Palm: Shape {
 
 struct Backdrop: View {
     var body: some View {
-        if sunset {
+        if let picture {
+            GeometryReader { g in
+                ZStack {
+                    Image(nsImage: picture).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
+                    LinearGradient(colors: [.clear, Color.black.opacity(0.4)], startPoint: .center, endPoint: .bottom)   // keeps the controls readable
+                }
+            }
+        } else if sunset {
             GeometryReader { g in
                 let w = g.size.width, h = g.size.height, night = hex(0x150827)
                 ZStack {
@@ -187,7 +196,7 @@ extension View {
             background { shape.fill(faintFill); if let tint { shape.fill(tint) } }
                 .overlay(shape.strokeBorder(faintEdge, lineWidth: 1))
         } else {
-            glassEffect(Glass.regular.tint(tint ?? (sunset ? faintFill : nil)).interactive(interactive), in: shape)
+            glassEffect(Glass.regular.tint(tint ?? (sunset || picture != nil ? faintFill : nil)).interactive(interactive), in: shape)
         }
     }
 }
@@ -239,7 +248,7 @@ struct Tile: View {
                     if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
                     Text(mode.title(xboxLeft: xboxLeft)).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil)
                 }
-                .foregroundStyle(Color.white.opacity(selected ? 1 : 0.6))
+                .foregroundStyle(Color.white.opacity(selected ? 1 : picture != nil ? 0.85 : 0.6))
             }
             .frame(maxWidth: .infinity).padding(.vertical, 18)
             // the ring is part of the label: an overlay outside the glass is not drawn on screen
@@ -321,7 +330,8 @@ struct Content: View {
             }
             .frame(height: 16)
         }
-        .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, sunset ? 92 : 16)
+        // with a picture the controls sit low, so its upper part shows
+        .padding(.horizontal, 20).padding(.top, picture != nil ? 230 : 44).padding(.bottom, sunset && picture == nil ? 92 : 16)
         .frame(width: 470)
         .overlay(alignment: .top) {
             if sunset {   // a wordmark in the title bar
