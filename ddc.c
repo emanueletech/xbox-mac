@@ -1,6 +1,6 @@
-// ddc: minimal DDC/CI for an external monitor on an Apple Silicon Mac, plus Xbox power-on over the LAN.
+// ddc: minimal DDC/CI for an external monitor on an Apple Silicon Mac, plus Xbox discovery on the LAN.
 //   ddc get <vcp_hex> | set <vcp_hex> <value> | setnow <vcp_hex> <value> | caps | dump
-//   ddc xboxon <live_id> [ip] | xboxstatus [ip] | xboxfind
+//   ddc xboxstatus [ip] | xboxfind
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <arpa/inet.h>
@@ -109,7 +109,7 @@ static void caps(IOAVServiceRef av) {
     printf("%s\n", out);
 }
 
-// ---- Xbox (SmartGlass protocol, UDP 5050) ----
+// ---- Xbox (SmartGlass discovery, UDP 5050). Current consoles ignore the old "power on" packet: see xbl.swift ----
 
 static int udp_socket(int timeout_ms) {
     int s = socket(AF_INET, SOCK_DGRAM, 0), one = 1;
@@ -130,26 +130,6 @@ static int send_both(int s, const uint8_t *pkt, int n, const char *ip) {
         if (sendto(s, pkt, n, 0, (struct sockaddr *)&a, sizeof a) > 0) ok = 1;
     }
     return ok;
-}
-
-// Powers on a console that is in Sleep mode: the "power on" packet carries its Live ID.
-// Header: type dd02, payload length, protected length 0, version 2; payload: the Live ID as [len(2) bytes 0].
-// Older write-ups leave out the protected length and use version 0: that form is sent too.
-static int xbox_on(const char *liveid, const char *ip) {
-    uint8_t now[64], old[64]; int n = (int)strlen(liveid), ok = 0;
-    if (n == 0 || n > 40) return 1;
-    uint8_t pay[48]; pay[0] = 0; pay[1] = n; memcpy(pay + 2, liveid, n); pay[2 + n] = 0;
-    uint8_t h_now[] = {0xDD, 0x02, 0, n + 3, 0, 0, 0, 2}, h_old[] = {0xDD, 0x02, 0, n + 3, 0, 0};
-    memcpy(now, h_now, 8); memcpy(now + 8, pay, n + 3);
-    memcpy(old, h_old, 6); memcpy(old + 6, pay, n + 3);
-    int s = udp_socket(500);
-    for (int k = 0; k < 5; k++) {
-        ok |= send_both(s, now, 11 + n, ip);
-        send_both(s, old, 9 + n, ip);
-        usleep(200000);
-    }
-    close(s);
-    return ok ? 0 : 1;
 }
 
 static const uint8_t discovery[] = {0xdd, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02};
@@ -197,7 +177,6 @@ static int xbox_find(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc >= 3 && !strcmp(argv[1], "xboxon")) return xbox_on(argv[2], argc >= 4 ? argv[3] : NULL);
     if (argc >= 2 && !strcmp(argv[1], "xboxstatus")) return xbox_status(argc >= 3 ? argv[2] : NULL);
     if (argc >= 2 && !strcmp(argv[1], "xboxfind")) return xbox_find();
 
@@ -219,6 +198,6 @@ int main(int argc, char **argv) {
         }
         return 0;
     }
-    fprintf(stderr, "usage: ddc get <hex> | set <hex> <value> | setnow <hex> <value> | caps | dump | xboxon <live_id> [ip] | xboxstatus [ip] | xboxfind\n");
+    fprintf(stderr, "usage: ddc get <hex> | set <hex> <value> | setnow <hex> <value> | caps | dump | xboxstatus [ip] | xboxfind\n");
     return 1;
 }

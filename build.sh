@@ -8,11 +8,12 @@ CONF="$HOME/.config/xbox-mac/config.sh"
 
 clang -O2 -o ddc ddc.c -framework IOKit -framework CoreFoundation
 swiftc -O -parse-as-library app.swift -o XboxMac
+swiftc -O xbl.swift -o xbl
 
 [[ -e "$APP" ]] && mv "$APP" ~/.Trash/"Xbox + Mac $(date +%s).app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 mv XboxMac "$APP/Contents/MacOS/"
-cp ddc monitor.sh "$APP/Contents/Resources/"
+cp ddc xbl monitor.sh "$APP/Contents/Resources/"
 cp icon.icns "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,6 +34,6 @@ codesign --force --deep -s - "$APP"
 
 if [[ ! -f "$CONF" ]]; then
   mkdir -p "${CONF:h}" && cp config.example.sh "$CONF"
-  echo "Created $CONF: set XBOX_ID there to turn the Xbox on from the app."
+  echo "Created $CONF: set XBOX_ID and XBL_CLIENT_ID there to turn the Xbox on and off from the app."
 fi
 echo "Installed $APP"

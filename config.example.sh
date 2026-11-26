@@ -1,8 +1,13 @@
 # xbox-mac settings. Copy to ~/.config/xbox-mac/config.sh and edit.
 
-# Live ID of your Xbox: needed to turn it on. With the console on, run `monitor.sh find`
-# (or look in Settings > Devices & connections > Remote features on the console).
+# Live ID of your Xbox: needed to turn it on and off. With the console on, run `monitor.sh find`.
 XBOX_ID=
+
+# Turning the Xbox on and off goes through Xbox Live and needs the client ID of an app registered
+# with Microsoft (see the README), plus a sign-in from the app. Leave empty to do without.
+XBL_CLIENT_ID=
+# XBL_CLIENT_SECRET=                                     # only if your app registration has one
+# XBL_REDIRECT=http://localhost:8888/auth/callback       # must match the app registration
 
 # IP address of the Xbox. Optional: the console is also reached by broadcast.
 XBOX_IP=

@@ -35,6 +35,7 @@ enum Mode: String, CaseIterable, Identifiable {
     @Published var mode: Mode? = nil
     @Published var consoleOn = false
     @Published var xboxLeft = true
+    @Published var signedIn = false
     @Published var busy = true
     @Published var note = t("Reading the monitor…", "Leggo lo stato…")
     private var offInARow = 0
@@ -42,9 +43,10 @@ enum Mode: String, CaseIterable, Identifiable {
     func refresh(then after: String = "") {
         busy = true; if after.isEmpty { note = t("Reading the monitor…", "Leggo lo stato…") }
         Task.detached {
-            let s = run("status"), c = run("console"), sides = run("sides")
+            let s = run("status"), c = run("console"), sides = run("sides"), signed = run("signed")
             await MainActor.run {
-                self.mode = Mode(rawValue: s); self.consoleOn = c == "on"; self.xboxLeft = sides != "mac-xbox"; self.busy = false
+                self.mode = Mode(rawValue: s); self.consoleOn = c == "on"; self.xboxLeft = sides != "mac-xbox"
+                self.signedIn = signed == "yes"; self.busy = false
                 self.note = self.mode == nil ? t("The monitor is not answering: try again in a few seconds.", "Il monitor non risponde: riprova tra qualche secondo.") : after
             }
         }
@@ -67,24 +69,36 @@ enum Mode: String, CaseIterable, Identifiable {
             await MainActor.run { self.refresh(then: failed ? t("The monitor ignored the swap: try again.", "Il monitor ha ignorato lo scambio: riprova.") : "") }
         }
     }
-    func wake() {
-        busy = true; note = t("Turning the Xbox on…", "Accendo la Xbox…")
+    // Turns the console on or off through Xbox Live, then watches the network until it has happened.
+    func power(on: Bool) {
+        busy = true; note = on ? t("Turning the Xbox on…", "Accendo la Xbox…") : t("Turning the Xbox off…", "Spengo la Xbox…")
         Task.detached {
-            var on = false
-            let noID = run("wake") == "no-id"
-            if !noID {
-                for _ in 0..<10 {
-                    if run("console") == "on" { on = true; break }
+            let answer = run(on ? "wake" : "off"); var done = false
+            if answer == "ok" {
+                for _ in 0..<20 {
+                    if (run("console") == "on") == on { done = true; break }
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                 }
             }
-            let isOn = on
-            await MainActor.run {
-                self.consoleOn = isOn; self.busy = false
-                self.note = isOn ? "" : noID
-                    ? t("Set XBOX_ID in ~/.config/xbox-mac/config.sh first.", "Imposta prima XBOX_ID in ~/.config/xbox-mac/config.sh.")
-                    : t("The Xbox did not turn on: is it in Sleep mode?", "La Xbox non si è accesa: è in Sospensione?")
+            let why: String = switch done ? "" : answer {
+            case "": ""
+            case "ok": on ? t("The Xbox did not turn on.", "La Xbox non si è accesa.") : t("The Xbox did not turn off.", "La Xbox non si è spenta.")
+            case "not-signed-in": t("Sign in to Xbox Live first.", "Prima accedi a Xbox Live.")
+            case "no-id": t("Set XBOX_ID in ~/.config/xbox-mac/config.sh first.", "Imposta prima XBOX_ID in ~/.config/xbox-mac/config.sh.")
+            case "no-client-id": t("Set XBL_CLIENT_ID in ~/.config/xbox-mac/config.sh first.", "Imposta prima XBL_CLIENT_ID in ~/.config/xbox-mac/config.sh.")
+            default: "Xbox Live: " + answer.replacingOccurrences(of: "error: ", with: "")
             }
+            await MainActor.run { self.refresh(then: why) }
+        }
+    }
+    func signIn() {
+        busy = true; note = t("Finish the sign-in in the browser…", "Completa l'accesso nel browser…")
+        Task.detached {
+            let answer = run("login")
+            let why = answer == "ok" ? "" : answer == "no-client-id"
+                ? t("Set XBL_CLIENT_ID in ~/.config/xbox-mac/config.sh first.", "Imposta prima XBL_CLIENT_ID in ~/.config/xbox-mac/config.sh.")
+                : "Xbox Live: " + answer.replacingOccurrences(of: "error: ", with: "")
+            await MainActor.run { self.refresh(then: why) }
         }
     }
     // In "Xbox only" this window is not visible: if the console stays off for 30 s, go back to the Mac.
@@ -186,6 +200,14 @@ struct Tile: View {
 
 struct Content: View {
     @ObservedObject var m: Model
+    func pill(_ title: String, _ symbol: String, _ colors: [Color], action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
+                .background(LinearGradient(colors: colors, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
+        }
+        .buttonStyle(Pressed()).disabled(m.busy).opacity(m.busy ? 0.6 : 1)
+    }
     var body: some View {
         VStack(spacing: 14) {
             GlassEffectContainer(spacing: 8) {
@@ -207,13 +229,12 @@ struct Content: View {
                         .foregroundStyle(m.consoleOn ? green[1] : Color.white.opacity(0.5))
                 }
                 Spacer()
-                if !m.consoleOn {
-                    Button { m.wake() } label: {
-                        Label(t("Turn on", "Accendi"), systemImage: "power").font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(LinearGradient(colors: green, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
-                    }
-                    .buttonStyle(Pressed()).disabled(m.busy).opacity(m.busy ? 0.6 : 1)
+                if !m.signedIn {
+                    pill(t("Sign in", "Accedi"), "person.crop.circle", violet) { m.signIn() }
+                } else if m.consoleOn {
+                    pill(t("Turn off", "Spegni"), "power", [Color.white.opacity(0.16), Color.white.opacity(0.22)]) { m.power(on: false) }
+                } else {
+                    pill(t("Turn on", "Accendi"), "power", green) { m.power(on: true) }
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -258,8 +279,9 @@ struct Content: View {
     }
 }
 
-// Testing without clicks: `XboxMac --snapshot out.png [--set mac|split|xbox] [--swap 1] [--lang en|it] [--wake 1] [--off 1]`
-// runs the action, saves a picture of the content and quits (--off only pretends the Xbox is off, in the picture).
+// Testing without clicks: `XboxMac --snapshot out.png [--set mac|split|xbox] [--swap 1] [--lang en|it] [--off 1] [--signed 1]`
+// runs the action, saves a picture of the content and quits (--off and --signed only pretend, in the picture,
+// that the Xbox is off and that the Xbox Live sign-in is done).
 // Every flag takes a value: AppKit reads a bare word after a flag as a file to open, and no window appears.
 @MainActor func selfTest(_ m: Model) {
     guard let path = arg("--snapshot") else { return }
@@ -268,6 +290,7 @@ struct Content: View {
         if m.busy { after(1, shoot); return }
         after(0.5) {
             if args.contains("--off") { m.consoleOn = false }
+            if args.contains("--signed") { m.signedIn = true }
             snapshotting = true
             let r = ImageRenderer(content: Content(m: m).environment(\.colorScheme, .dark)); r.scale = 2
             if let tiff = r.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
@@ -280,7 +303,6 @@ struct Content: View {
         if m.busy { after(1, act); return }
         if let v = arg("--set"), let mode = Mode(rawValue: v) { m.set(mode) }
         if args.contains("--swap") { m.swap() }
-        if args.contains("--wake") { m.wake() }
         after(1, shoot)
     }
     after(1, act)

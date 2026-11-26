@@ -2,7 +2,8 @@
 # xbox-mac: screen modes for a Philips 499P9H shared by a Mac and an Xbox, over DDC/CI.
 #   mac | split | xbox   set the screen mode      status   print the current mode
 #   swap                 swap the two halves      sides    print xbox-mac or mac-xbox (left-right)
-#   console              print on|off             wake     turn the Xbox on
+#   console              print on|off             wake | off   turn the Xbox on / off, through Xbox Live
+#   login                sign in to Xbox Live     signed   print yes|no
 #   find                 list the consoles that are on: IP, name, Live ID
 #   right mac|xbox       tell the script what the right half shows, after a change made in the monitor's menu
 # VCP codes: A5 = window mode (write 512 for PBP, 0 for one screen; it reads back 256 / 0),
@@ -18,9 +19,11 @@
 # the state file, next to the side the user wants the Xbox on.
 typeset -F SECONDS
 D="${0:A:h}/ddc"
-XBOX_ID= XBOX_IP= XBOX_INPUT=17 MAC_INPUT=16 XBOX_CHECK=1
+X="${0:A:h}/xbl"
+XBOX_ID= XBOX_IP= XBOX_INPUT=17 MAC_INPUT=16 XBOX_CHECK=1 XBL_CLIENT_ID= XBL_CLIENT_SECRET= XBL_REDIRECT=
 CONF="${XBOX_MAC_CONFIG:-$HOME/.config/xbox-mac/config.sh}"
 [[ -f "$CONF" ]] && source "$CONF"
+export XBL_CLIENT_ID XBL_CLIENT_SECRET XBL_REDIRECT
 STATE="${XBOX_MAC_STATE:-$HOME/.config/xbox-mac/state}"
 RIGHT=mac XBOX_SIDE=left
 [[ -f "$STATE" ]] && source "$STATE"
@@ -62,7 +65,8 @@ do_swap() { # checked on the left input, which must change; the old left is the 
   return 1
 }
 
-wake() { [[ -n "$XBOX_ID" ]] || { echo no-id; return 1; }; "$D" xboxon "$XBOX_ID" $XBOX_IP; }
+wake() { [[ -n "$XBOX_ID" ]] || { echo no-id; return 1; }; "$X" wake "$XBOX_ID"; }   # ok, or why not
+off() { [[ -n "$XBOX_ID" ]] || { echo no-id; return 1; }; "$X" off "$XBOX_ID"; }
 console_on() { "$D" xboxstatus $XBOX_IP; }
 # The monitor refuses an input that has no signal, so the modes that show the Xbox need it on:
 # this wakes it and waits for it. XBOX_CHECK=0 skips the check, for a console the Mac cannot see on the network.
@@ -70,7 +74,7 @@ need_xbox() {
   [[ $XBOX_CHECK == 0 ]] && { wake >/dev/null &!; return 0; }
   console_on && return 0
   wake >/dev/null || return 1
-  for i in {1..6}; do sleep 1; console_on && { sleep 3; return 0; }; done   # about 15 s
+  for i in {1..15}; do sleep 1; console_on && { sleep 3; return 0; }; done   # about 35 s
   return 1
 }
 sides() { [[ $XBOX_SIDE == left ]] && echo xbox-mac || echo mac-xbox; }
@@ -117,10 +121,11 @@ stato() {
 }
 
 case "${1:-status}" in
-  mac|split|xbox|wake|swap|sides) $1 ;;
+  mac|split|xbox|wake|off|swap|sides) $1 ;;
+  login|signed) "$X" $1 ;;
   status) stato ;;
   right) [[ "$2" == (mac|xbox) ]] && { RIGHT=$2; save; echo "right: $RIGHT"; } ;;
   console) "$D" xboxstatus $XBOX_IP && echo on || echo off ;;
   find) "$D" xboxfind || echo "no console answered: is it on, and on the same network?" ;;
-  *) echo "usage: monitor.sh [mac|split|xbox|swap|status|sides|console|wake|find|right mac|xbox]"; exit 1 ;;
+  *) echo "usage: monitor.sh [mac|split|xbox|swap|status|sides|console|wake|off|login|signed|find|right mac|xbox]"; exit 1 ;;
 esac
