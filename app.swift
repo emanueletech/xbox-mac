@@ -125,7 +125,7 @@ let macColors = sunset ? [hex(0xff2e93), hex(0xff8a45)] : [hex(0x2f6bff), hex(0x
 // BACKGROUND in the settings file: a picture of your own behind the window, instead of the drawn backdrop.
 let picture: NSImage? = { let p = arg("--background") ?? run("background"); return p.isEmpty ? nil : NSImage(contentsOfFile: p) }()
 let faintEdge = Color.white.opacity(sunset || picture != nil ? 0.22 : 0.13)
-let faintFill = picture != nil ? Color.white.opacity(0.14) : sunset ? hex(0x1a0b3d).opacity(0.38) : Color.white.opacity(0.06)
+let faintFill = picture != nil ? Color.black.opacity(0.42) : sunset ? hex(0x1a0b3d).opacity(0.38) : Color.white.opacity(0.06)
 let backColor = sunset ? hex(0x1a0b3d) : hex(0x14151b)
 func titleFont(_ size: CGFloat) -> Font { .system(size: size, weight: sunset ? .heavy : .semibold) }
 
@@ -153,7 +153,7 @@ struct Backdrop: View {
             GeometryReader { g in
                 ZStack {
                     Image(nsImage: picture).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
-                    LinearGradient(colors: [.clear, Color.black.opacity(0.28)], startPoint: .center, endPoint: .bottom)   // a little dimming under the controls
+                    LinearGradient(colors: [.clear, Color.black.opacity(0.4)], startPoint: .center, endPoint: .bottom)   // keeps the controls readable
                 }
             }
         } else if sunset {
@@ -188,22 +188,17 @@ extension Mode {
     }
 }
 
-// Liquid Glass. Over a picture it is the clear kind, which lets the picture through and bends it at the
-// edges. ImageRenderer cannot draw it, so snapshots use a look-alike fill instead.
+// Liquid Glass. ImageRenderer cannot draw it, so snapshots use a look-alike fill instead.
 nonisolated(unsafe) var snapshotting = false
 extension View {
-    @ViewBuilder func glass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+    @ViewBuilder func glass(_ shape: RoundedRectangle, tint: Color? = nil, interactive: Bool = false) -> some View {
         if snapshotting {
             background { shape.fill(faintFill); if let tint { shape.fill(tint) } }
                 .overlay(shape.strokeBorder(faintEdge, lineWidth: 1))
-        } else if picture != nil {
-            glassEffect(Glass.clear.tint(tint).interactive(interactive), in: shape)
         } else {
-            glassEffect(Glass.regular.tint(tint ?? (sunset ? faintFill : nil)).interactive(interactive), in: shape)
+            glassEffect(Glass.regular.tint(tint ?? (sunset || picture != nil ? faintFill : nil)).interactive(interactive), in: shape)
         }
     }
-    // white text straight on a picture needs a shadow to stay readable
-    func legible() -> some View { shadow(color: .black.opacity(picture != nil ? 0.55 : 0), radius: 3, y: 1) }
 }
 
 struct Pressed: ButtonStyle {
@@ -253,7 +248,7 @@ struct Tile: View {
                     if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
                     Text(mode.title(xboxLeft: xboxLeft)).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil)
                 }
-                .foregroundStyle(Color.white.opacity(selected ? 1 : picture != nil ? 0.92 : 0.6)).legible()
+                .foregroundStyle(Color.white.opacity(selected ? 1 : picture != nil ? 0.85 : 0.6))
             }
             .frame(maxWidth: .infinity).padding(.vertical, 18)
             // the ring is part of the label: an overlay outside the glass is not drawn on screen
@@ -269,69 +264,74 @@ struct Tile: View {
 
 struct Content: View {
     @ObservedObject var m: Model
-    // Every control is its own piece of glass, side by side in one container, never glass inside glass.
-    func pill(_ title: String, _ symbol: String, _ color: Color, enabled: Bool = true, action: @escaping () -> Void) -> some View {
-        let on = enabled && !m.busy
-        return Button(action: action) {
-            Label(title, systemImage: symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).legible()
-                .padding(.horizontal, 16).frame(height: 52).contentShape(Capsule())
+    func pill(_ title: String, _ symbol: String, _ colors: [Color], action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
+                .background(LinearGradient(colors: colors, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
         }
-        .buttonStyle(Pressed()).disabled(!on)
-        .glass(Capsule(), tint: color.opacity(on ? 0.72 : 0.25), interactive: true)
-        .opacity(on ? 1 : 0.55)
-    }
-    func info(_ symbol: String, _ tint: Color, _ title: String, _ detail: String, _ detailTint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: symbol == "xbox.logo" ? 26 : 18, weight: .semibold)).foregroundStyle(tint).frame(width: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil).foregroundStyle(.white)
-                Text(detail).font(.system(size: 11, weight: .medium)).foregroundStyle(detailTint)
-            }
-            .legible()
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16).frame(height: 52)
-        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .buttonStyle(Pressed()).disabled(m.busy).opacity(m.busy ? 0.6 : 1)
     }
     var body: some View {
-        let dim = Color.white.opacity(picture != nil ? 0.85 : 0.5)
         VStack(spacing: 14) {
-            GlassEffectContainer(spacing: 10) {
-                VStack(spacing: 12) {
-                    HStack(spacing: 12) {
-                        ForEach(Mode.allCases) { mode in
-                            Tile(mode: mode, selected: m.mode == mode, xboxLeft: m.xboxLeft) { m.set(mode) }
-                        }
-                    }
-                    .disabled(m.busy).opacity(m.busy ? 0.6 : 1)
-
-                    HStack(spacing: 10) {
-                        info("xbox.logo", m.consoleOn ? xboxColors[1] : Color.white.opacity(picture != nil ? 0.8 : 0.45), "Xbox",
-                             m.consoleOn ? t("On", "Accesa") : t("Off", "Spenta"), m.consoleOn ? xboxColors[1] : dim)
-                        if !m.signedIn {
-                            pill(t("Sign in", "Accedi"), "person.crop.circle", macColors[0]) { m.signIn() }
-                        } else if m.consoleOn {
-                            pill(t("Turn off", "Spegni"), "power", Color.black) { m.power(on: false) }
-                        } else {
-                            pill(t("Turn on", "Accendi"), "power", xboxColors[0]) { m.power(on: true) }
-                        }
-                    }
-                    HStack(spacing: 10) {
-                        info("arrow.left.arrow.right", Color.white.opacity(0.85), t("Sides", "Lati"),
-                             m.xboxLeft ? t("Xbox left · Mac right", "Xbox a sinistra · Mac a destra") : t("Mac left · Xbox right", "Mac a sinistra · Xbox a destra"), dim)
-                        pill(t("Swap", "Scambia"), "arrow.left.arrow.right", macColors[0], enabled: m.mode == .split) { m.swap() }
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 12) {
+                    ForEach(Mode.allCases) { mode in
+                        Tile(mode: mode, selected: m.mode == mode, xboxLeft: m.xboxLeft) { m.set(mode) }
                     }
                 }
             }
+            .disabled(m.busy).opacity(m.busy ? 0.6 : 1)
+
+            let row = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            HStack(spacing: 12) {
+                Image(systemName: "xbox.logo").font(.system(size: 26))
+                    .foregroundStyle(m.consoleOn ? xboxColors[1] : Color.white.opacity(0.45))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Xbox").font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil).foregroundStyle(.white)
+                    Text(m.consoleOn ? t("On", "Accesa") : t("Off", "Spenta")).font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(m.consoleOn ? xboxColors[1] : Color.white.opacity(0.5))
+                }
+                Spacer()
+                if !m.signedIn {
+                    pill(t("Sign in", "Accedi"), "person.crop.circle", macColors) { m.signIn() }
+                } else if m.consoleOn {
+                    pill(t("Turn off", "Spegni"), "power", [Color.white.opacity(0.16), Color.white.opacity(0.22)]) { m.power(on: false) }
+                } else {
+                    pill(t("Turn on", "Accendi"), "power", xboxColors) { m.power(on: true) }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .glass(row)
+
+            let canSwap = m.mode == .split && !m.busy
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.left.arrow.right").font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.75)).frame(width: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t("Sides", "Lati")).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil).foregroundStyle(.white)
+                    Text(m.xboxLeft ? t("Xbox left · Mac right", "Xbox a sinistra · Mac a destra") : t("Mac left · Xbox right", "Mac a sinistra · Xbox a destra"))
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.5))
+                }
+                Spacer()
+                Button { m.swap() } label: {
+                    Text(t("Swap", "Scambia")).font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(LinearGradient(colors: macColors, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
+                }
+                .buttonStyle(Pressed()).disabled(!canSwap).opacity(canSwap ? 1 : 0.4)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .glass(row)
 
             HStack(spacing: 8) {
                 if m.busy { ProgressView().controlSize(.small) }
-                Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(picture != nil ? 0.95 : 0.6)).legible()
+                Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(0.6))
             }
             .frame(height: 16)
         }
         // with a picture the controls sit low, so its upper part shows
-        .padding(.horizontal, 20).padding(.top, picture != nil ? 250 : 44).padding(.bottom, sunset && picture == nil ? 92 : 16)
+        .padding(.horizontal, 20).padding(.top, picture != nil ? 230 : 44).padding(.bottom, sunset && picture == nil ? 92 : 16)
         .frame(width: 470)
         .overlay(alignment: .top) {
             if sunset {   // a wordmark in the title bar
