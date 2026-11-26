@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="Xbox + Mac: one ultrawide monitor, your Mac and your Xbox side by side">
+  <defs>
+    <radialGradient id="gl" cx="18%" cy="30%" r="45%"><stop offset="0" stop-color="#35d862" stop-opacity=".34"/><stop offset="1" stop-color="#35d862" stop-opacity="0"/></radialGradient>
+    <radialGradient id="vl" cx="88%" cy="25%" r="50%"><stop offset="0" stop-color="#9a5cff" stop-opacity=".42"/><stop offset="1" stop-color="#9a5cff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0e7a2a"/><stop offset="1" stop-color="#35d862"/></linearGradient>
+    <linearGradient id="v" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2f6bff"/><stop offset="1" stop-color="#9a5cff"/></linearGradient>
+    <linearGradient id="st" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a9eaa"/><stop offset="1" stop-color="#4a4d57"/></linearGradient>
+    <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <clipPath id="scr"><rect x="666" y="96" width="520" height="150" rx="14"/></clipPath>
+  </defs>
+  <rect width="1280" height="400" rx="28" fill="#14151b"/>
+  <rect width="1280" height="400" rx="28" fill="url(#gl)"/>
+  <rect width="1280" height="400" rx="28" fill="url(#vl)"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#fff">
+    <text x="84" y="176" font-size="86" font-weight="800" letter-spacing="-2">Xbox <tspan fill="#8b8d98" font-weight="600">+</tspan> Mac</text>
+    <text x="88" y="232" font-size="27" font-weight="500" fill="#c9cbd3">One ultrawide. Your Mac and your Xbox,</text>
+    <text x="88" y="268" font-size="27" font-weight="500" fill="#c9cbd3">side by side or one at a time.</text>
+    <text x="88" y="322" font-size="18" font-weight="600" fill="#8b8d98" letter-spacing="2">PHILIPS 499P9H  ·  macOS  ·  DDC/CI</text>
+  </g>
+
+  <!-- stand -->
+  <path d="M896 260h60l14 62h-88z" fill="url(#st)"/>
+  <rect x="826" y="318" width="200" height="18" rx="9" fill="#8d919c"/>
+  <!-- monitor -->
+  <rect x="652" y="82" width="548" height="178" rx="24" fill="#050507"/>
+  <g clip-path="url(#scr)">
+    <rect x="666" y="96" width="520" height="150" fill="url(#v)"/>
+    <rect x="666" y="96" width="258" height="150" fill="url(#g)">
+      <animate attributeName="width" dur="9s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.28;0.34;0.61;0.67;0.94;1" values="258;258;0;0;520;520;258" keySplines="0 0 1 1;.4 0 .2 1;0 0 1 1;.4 0 .2 1;0 0 1 1;.4 0 .2 1"/>
+    </rect>
+    <rect x="924" y="96" width="4" height="150" fill="#050507">
+      <animate attributeName="x" dur="9s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.28;0.34;0.61;0.67;0.94;1" values="924;924;662;662;1186;1186;924" keySplines="0 0 1 1;.4 0 .2 1;0 0 1 1;.4 0 .2 1;0 0 1 1;.4 0 .2 1"/>
+    </rect>
+    <rect x="666" y="96" width="520" height="75" fill="url(#sh)"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="800" fill="#fff" text-anchor="middle" letter-spacing="3">
+    <g>
+      <animate attributeName="opacity" dur="9s" repeatCount="indefinite" keyTimes="0;0.28;0.31;0.94;1" values="1;1;0;0;1"/>
+      <text x="795" y="182">XBOX</text><text x="1057" y="182">MAC</text>
+    </g>
+    <text x="926" y="182" opacity="0">MAC<animate attributeName="opacity" dur="9s" repeatCount="indefinite" keyTimes="0;0.33;0.37;0.61;0.64;1" values="0;0;1;1;0;0"/></text>
+    <text x="926" y="182" opacity="0">XBOX<animate attributeName="opacity" dur="9s" repeatCount="indefinite" keyTimes="0;0.66;0.70;0.94;0.97;1" values="0;0;1;1;0;0"/></text>
+  </g>
+</svg>

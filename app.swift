@@ -1,0 +1,258 @@
+// The window of "Xbox + Mac.app": picks the screen mode and turns the Xbox on. Build with ./build.sh
+// Built with the Command Line Tools only, so no macro property wrappers (@State, @Observable).
+import SwiftUI
+import Combine
+
+let args = CommandLine.arguments
+func arg(_ name: String) -> String? { args.firstIndex(of: name).flatMap { args.count > $0 + 1 ? args[$0 + 1] : nil } }
+
+let italian = (arg("--lang") ?? Locale.preferredLanguages.first ?? "en").hasPrefix("it")
+func t(_ en: String, _ it: String) -> String { italian ? it : en }
+
+let script = Bundle.main.path(forResource: "monitor", ofType: "sh") ?? ""
+
+func run(_ command: String) -> String {
+    let p = Process(); p.executableURL = URL(fileURLWithPath: script); p.arguments = [command]
+    let out = Pipe(); p.standardOutput = out; p.standardError = Pipe()
+    do { try p.run() } catch { return "" }
+    let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+    return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+enum Mode: String, CaseIterable, Identifiable {
+    case mac, split, xbox
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .mac: t("Mac only", "Solo Mac"); case .split: "Xbox + Mac"; case .xbox: t("Xbox only", "Solo Xbox") }
+    }
+}
+
+@MainActor final class Model: ObservableObject {
+    @Published var mode: Mode? = nil
+    @Published var consoleOn = false
+    @Published var busy = true
+    @Published var note = t("Reading the monitor…", "Leggo lo stato…")
+    private var offInARow = 0
+
+    func refresh() {
+        busy = true; note = t("Reading the monitor…", "Leggo lo stato…")
+        Task.detached {
+            let s = run("status"), c = run("console")
+            await MainActor.run {
+                self.mode = Mode(rawValue: s); self.consoleOn = c == "on"; self.busy = false
+                self.note = self.mode == nil ? t("The monitor is not answering: try again in a few seconds.", "Il monitor non risponde: riprova tra qualche secondo.") : ""
+            }
+        }
+    }
+    func set(_ m: Mode) {
+        guard m != mode, !busy else { return }
+        mode = m; busy = true; note = t("Switching to \(m.title)…", "Cambio schermo: \(m.title)…")
+        Task.detached { _ = run(m.rawValue); await MainActor.run { self.refresh() } }
+    }
+    func wake() {
+        busy = true; note = t("Turning the Xbox on…", "Accendo la Xbox…")
+        Task.detached {
+            var on = false
+            let noID = run("wake") == "no-id"
+            if !noID {
+                for _ in 0..<10 {
+                    if run("console") == "on" { on = true; break }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+            }
+            let isOn = on
+            await MainActor.run {
+                self.consoleOn = isOn; self.busy = false
+                self.note = isOn ? "" : noID
+                    ? t("Set XBOX_ID in ~/.config/xbox-mac/config.sh first.", "Imposta prima XBOX_ID in ~/.config/xbox-mac/config.sh.")
+                    : t("The Xbox did not turn on: is it in Sleep mode?", "La Xbox non si è accesa: è in Sospensione?")
+            }
+        }
+    }
+    // In "Xbox only" this window is not visible: if the console stays off for 30 s, go back to the Mac.
+    func watchdog() {
+        guard mode == .xbox, !busy else { offInARow = 0; return }
+        Task.detached {
+            let on = run("console") == "on"
+            await MainActor.run {
+                self.consoleOn = on; self.offInARow = on ? 0 : self.offInARow + 1
+                if self.offInARow >= 3 { self.offInARow = 0; self.set(.mac) }
+            }
+        }
+    }
+}
+
+func hex(_ h: UInt32) -> Color { Color(red: Double((h >> 16) & 255) / 255, green: Double((h >> 8) & 255) / 255, blue: Double(h & 255) / 255) }
+let green = [hex(0x0e7a2a), hex(0x35d862)], violet = [hex(0x2f6bff), hex(0x9a5cff)]
+let faintEdge = Color.white.opacity(0.13), faintFill = Color.white.opacity(0.06)
+
+extension Mode {
+    var colors: [Color] {
+        switch self { case .mac: violet; case .split: [green[1], violet[1]]; case .xbox: green }
+    }
+}
+
+// Liquid Glass. ImageRenderer cannot draw it, so snapshots use a look-alike fill instead.
+nonisolated(unsafe) var snapshotting = false
+extension View {
+    @ViewBuilder func glass(_ shape: RoundedRectangle, tint: Color? = nil, interactive: Bool = false) -> some View {
+        if snapshotting {
+            background { shape.fill(faintFill); if let tint { shape.fill(tint) } }
+                .overlay(shape.strokeBorder(faintEdge, lineWidth: 1))
+        } else {
+            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+        }
+    }
+}
+
+struct Pressed: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+// A miniature monitor showing how the screen will be shared
+struct MiniScreen: View {
+    let mode: Mode
+    var body: some View {
+        HStack(spacing: 2) {
+            if mode != .mac { half(green, "gamecontroller.fill") }
+            if mode != .xbox { half(violet, "apple.logo") }
+        }
+        .padding(3)
+        .background(Color.black, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+    func half(_ c: [Color], _ symbol: String) -> some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(LinearGradient(colors: c, startPoint: .bottomLeading, endPoint: .topTrailing))
+            .overlay(Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white))
+    }
+}
+
+struct Tile: View {
+    let mode: Mode, selected: Bool, action: () -> Void
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let gradient = LinearGradient(colors: mode.colors, startPoint: .bottomLeading, endPoint: .topTrailing)
+        Button(action: action) {
+            VStack(spacing: 12) {
+                MiniScreen(mode: mode).frame(width: 104, height: 46).opacity(selected ? 1 : 0.7)
+                HStack(spacing: 5) {
+                    if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
+                    Text(mode.title).font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Color.white.opacity(selected ? 1 : 0.6))
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 18)
+            .contentShape(shape)
+        }
+        .buttonStyle(Pressed())
+        .glass(shape, tint: selected ? mode.colors[1].opacity(0.32) : nil, interactive: true)
+        .overlay { if selected { shape.strokeBorder(gradient, lineWidth: 2) } }
+        .background { if selected { shape.fill(mode.colors[1]).blur(radius: 18).opacity(0.35) } }
+        .animation(.easeInOut(duration: 0.25), value: selected)
+    }
+}
+
+struct Content: View {
+    @ObservedObject var m: Model
+    var body: some View {
+        VStack(spacing: 14) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 12) {
+                    ForEach(Mode.allCases) { mode in
+                        Tile(mode: mode, selected: m.mode == mode) { m.set(mode) }
+                    }
+                }
+            }
+            .disabled(m.busy).opacity(m.busy ? 0.6 : 1)
+
+            let row = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            HStack(spacing: 12) {
+                Image(systemName: "xbox.logo").font(.system(size: 26))
+                    .foregroundStyle(m.consoleOn ? green[1] : Color.white.opacity(0.45))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Xbox").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Text(m.consoleOn ? t("On", "Accesa") : t("Off", "Spenta")).font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(m.consoleOn ? green[1] : Color.white.opacity(0.5))
+                }
+                Spacer()
+                if !m.consoleOn {
+                    Button { m.wake() } label: {
+                        Label(t("Turn on", "Accendi"), systemImage: "power").font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(LinearGradient(colors: green, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
+                    }
+                    .buttonStyle(Pressed()).disabled(m.busy).opacity(m.busy ? 0.6 : 1)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .glass(row)
+
+            HStack(spacing: 8) {
+                if m.busy { ProgressView().controlSize(.small) }
+                Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(0.6))
+            }
+            .frame(height: 16)
+        }
+        .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, 16)
+        .frame(width: 470)
+        .background {
+            ZStack {
+                hex(0x14151b)
+                RadialGradient(colors: [green[1].opacity(0.30), .clear], center: .init(x: 0.12, y: 0.25), startRadius: 0, endRadius: 280)
+                RadialGradient(colors: [violet[1].opacity(0.38), .clear], center: .init(x: 0.92, y: 0.2), startRadius: 0, endRadius: 300)
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
+// Testing without clicks: `XboxMac --snapshot out.png [--set mac|split|xbox] [--lang en|it] [--wake 1] [--off 1]`
+// runs the action, saves a picture of the content and quits (--off only pretends the Xbox is off, in the picture).
+// Every flag takes a value: AppKit reads a bare word after a flag as a file to open, and no window appears.
+@MainActor func selfTest(_ m: Model) {
+    guard let path = arg("--snapshot") else { return }
+    func after(_ s: Double, _ f: @escaping @MainActor () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { MainActor.assumeIsolated(f) } }
+    @MainActor func shoot() {
+        if m.busy { after(1, shoot); return }
+        after(0.5) {
+            if args.contains("--off") { m.consoleOn = false }
+            snapshotting = true
+            let r = ImageRenderer(content: Content(m: m).environment(\.colorScheme, .dark)); r.scale = 2
+            if let tiff = r.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+    @MainActor func act() {
+        if m.busy { after(1, act); return }
+        if let v = arg("--set"), let mode = Mode(rawValue: v) { m.set(mode) }
+        if args.contains("--wake") { m.wake() }
+        after(1, shoot)
+    }
+    after(1, act)
+}
+
+struct Root: View {
+    @StateObject var m = Model()
+    let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+    var body: some View {
+        Content(m: m)
+            .containerBackground(hex(0x14151b), for: .window)
+            .preferredColorScheme(.dark)
+            .onAppear { m.refresh(); selfTest(m) }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                if !m.busy { m.refresh() }
+            }
+            .onReceive(timer) { _ in m.watchdog() }
+    }
+}
+
+@main struct XboxMacApp: App {
+    var body: some Scene {
+        Window("Xbox + Mac", id: "main") { Root() }.windowResizability(.contentSize).windowStyle(.hiddenTitleBar)
+    }
+}
