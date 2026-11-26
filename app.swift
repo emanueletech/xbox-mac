@@ -51,7 +51,7 @@ enum Mode: String, CaseIterable, Identifiable {
     func setBackground(_ url: URL) {
         guard let image = NSImage(contentsOf: url) else { return }
         UserDefaults.standard.set(url.path, forKey: "background"); picture = image
-        anchor = CGPoint(x: 0.5, y: 0.5); zoom = 1
+        anchor = CGPoint(x: 0.5, y: 0.5); zoom = 1; blur = 0
     }
     func removeBackground() { UserDefaults.standard.set("", forKey: "background"); picture = nil; adjusting = false }
     // A picture dropped on the window: a file is used where it is, anything else (a picture dragged out of
@@ -75,13 +75,16 @@ enum Mode: String, CaseIterable, Identifiable {
         return true
     }
     // Where the picture sits: `anchor` says which part shows when it is larger than the window (0 = left/top
-    // edge, 1 = right/bottom edge), `zoom` enlarges it. Both are set by hand in the adjusting mode.
+    // edge, 1 = right/bottom edge), `zoom` enlarges it, `blur` softens it. All set by hand in the adjusting mode.
     @Published var anchor = CGPoint(x: UserDefaults.standard.object(forKey: "bgX") as? Double ?? 0.5,
                                     y: UserDefaults.standard.object(forKey: "bgY") as? Double ?? 0.5) {
         didSet { UserDefaults.standard.set(anchor.x, forKey: "bgX"); UserDefaults.standard.set(anchor.y, forKey: "bgY") }
     }
     @Published var zoom: Double = UserDefaults.standard.object(forKey: "bgZoom") as? Double ?? 1 {
         didSet { UserDefaults.standard.set(zoom, forKey: "bgZoom") }
+    }
+    @Published var blur: Double = UserDefaults.standard.object(forKey: "bgBlur") as? Double ?? 0 {
+        didSet { UserDefaults.standard.set(blur, forKey: "bgBlur") }
     }
     @Published var adjusting = false
     var dragStart: CGPoint? = nil
@@ -189,7 +192,7 @@ extension Mode {
 
 struct Backdrop: View {
     let picture: NSImage?
-    var anchor = CGPoint(x: 0.5, y: 0.5), zoom = 1.0
+    var anchor = CGPoint(x: 0.5, y: 0.5), zoom = 1.0, blur = 0.0
     var body: some View {
         if let picture {
             GeometryReader { g in   // fills the window, then is enlarged by `zoom` and shifted by `anchor`
@@ -199,6 +202,7 @@ struct Backdrop: View {
                 Image(nsImage: picture).resizable().frame(width: pw, height: ph)
                     .offset(x: -(pw - w) * anchor.x, y: -(ph - h) * anchor.y)
                     .frame(width: w, height: h, alignment: .topLeading).clipped()
+                    .blur(radius: blur, opaque: true)   // opaque, or the edges of the window would fade out
             }
         } else {
             ZStack {
@@ -213,20 +217,30 @@ struct Backdrop: View {
 // The adjusting mode: the controls step aside, dragging moves the picture and a slider enlarges it.
 struct Adjust: View {
     @ObservedObject var m: Model
+    func setting(_ title: String, _ low: String, _ high: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 12)).frame(width: 74, alignment: .leading)
+            Image(systemName: low).font(.system(size: 11)).frame(width: 14)
+            Slider(value: value, in: range).controlSize(.small)
+            Image(systemName: high).font(.system(size: 11)).frame(width: 14)
+        }
+    }
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .bottom) {
                 Color.black.opacity(0.001).contentShape(Rectangle())
                     .gesture(DragGesture().onChanged { m.pan($0.translation, in: g.size) }.onEnded { _ in m.dragStart = nil })
-                HStack(spacing: 10) {
-                    Image(systemName: "hand.draw").help(t("Drag the picture to move it", "Trascina l'immagine per spostarla"))
-                    Text(t("Drag to move", "Trascina per spostare")).font(.system(size: 12, weight: .medium))
-                    Image(systemName: "minus.magnifyingglass").padding(.leading, 6)
-                    Slider(value: $m.zoom, in: 1...3).controlSize(.small).frame(width: 110)
-                    Image(systemName: "plus.magnifyingglass")
-                    Button(t("Done", "Fine")) { m.adjusting = false }.buttonStyle(.borderedProminent).controlSize(.small).padding(.leading, 6)
+                VStack(spacing: 8) {
+                    HStack {
+                        Label(t("Drag the picture to move it", "Trascina l'immagine per spostarla"), systemImage: "hand.draw")
+                            .font(.system(size: 12, weight: .medium))
+                        Spacer()
+                        Button(t("Done", "Fine")) { m.adjusting = false }.buttonStyle(.borderedProminent).controlSize(.small)
+                    }
+                    setting(t("Size", "Grandezza"), "minus.magnifyingglass", "plus.magnifyingglass", $m.zoom, 1...3)
+                    setting(t("Blur", "Sfocatura"), "drop", "drop.fill", $m.blur, 0...30)
                 }
-                .foregroundStyle(.white).padding(.horizontal, 16).frame(height: 44)
+                .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 12).frame(width: 330)
                 .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), level: 0.7)
                 .padding(.bottom, 16)
             }
@@ -391,7 +405,7 @@ struct Content: View {
                         Menu {
                             Button(t("Choose a background…", "Scegli uno sfondo…")) { m.chooseBackground() }
                             if m.picture != nil {
-                                Button(t("Move and enlarge the background", "Sposta e ingrandisci lo sfondo")) { m.adjusting = true }
+                                Button(t("Adjust the background: position, size, blur", "Regola lo sfondo: posizione, grandezza, sfocatura")) { m.adjusting = true }
                                 Button(t("Remove the background", "Togli lo sfondo")) { m.removeBackground() }
                             }
                         } label: { Image(systemName: "photo").font(.system(size: 13, weight: .medium)) }
@@ -409,7 +423,7 @@ struct Content: View {
         .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, 12)
         .frame(width: 470)
         .overlay { if m.adjusting { Adjust(m: m) } }
-        .background { Backdrop(picture: m.picture, anchor: m.anchor, zoom: m.zoom).ignoresSafeArea() }
+        .background { Backdrop(picture: m.picture, anchor: m.anchor, zoom: m.zoom, blur: m.blur).ignoresSafeArea() }
         .onDrop(of: [UTType.fileURL, UTType.image], isTargeted: nil) { m.drop($0) }
     }
 }
