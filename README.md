@@ -36,7 +36,8 @@
 | 🍎 **Mac only** | The Mac takes the whole screen, 5120×1440. |
 | 🎮 **Xbox + Mac** | Picture-by-picture: Xbox on the left, Mac on the right, each one a sharp 2560×1440. |
 | 🔁 **Swap** | Swaps the two halves, and remembers the side you chose for next time. |
-| 🕹️ **Xbox only** | The Xbox takes the whole screen. If the console stays off for 30 seconds, the screen goes back to the Mac by itself. |
+| 🕹️ **Xbox only** | The Xbox takes the whole screen. |
+| ↩️ **Back by itself** | Turn the console off from the app and the screen goes back to the Mac first. Turn it off from the controller and, with the app open, the screen follows after 30 seconds. |
 | 🟢 **Xbox status** | Shows whether the console is on, read from the network. |
 | ⏻ **Turn on / off** | Wakes the console, alone or together with a screen mode, and turns it off. It goes through Xbox Live, like the Xbox phone app, after a one-time Microsoft sign-in. |
 

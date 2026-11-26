@@ -66,7 +66,11 @@ do_swap() { # checked on the left input, which must change; the old left is the 
 }
 
 wake() { [[ -n "$XBOX_ID" ]] || { echo no-id; return 1; }; "$X" wake "$XBOX_ID"; }   # ok, or why not
-off() { [[ -n "$XBOX_ID" ]] || { echo no-id; return 1; }; "$X" off "$XBOX_ID"; }
+off() { # the screen goes back to the Mac first, while the console still gives a signal and can be swapped
+  [[ -n "$XBOX_ID" ]] || { echo no-id; return 1; }
+  [[ "$(stato)" == mac ]] || mac >/dev/null
+  "$X" off "$XBOX_ID"
+}
 console_on() { "$D" xboxstatus $XBOX_IP; }
 # The monitor refuses an input that has no signal, so the modes that show the Xbox need it on:
 # this wakes it and waits for it. XBOX_CHECK=0 skips the check, for a console the Mac cannot see on the network.
@@ -98,7 +102,8 @@ split() {
 }
 single() { # $1 = mac | xbox. Leaves the other one on the right half, ready for the next split.
   if [[ "$(a5)" == 256 ]]; then
-    [[ "$(left)" == $1 ]] || do_swap || set_left $1
+    # with the console off the monitor refuses the swap: go straight to the input
+    [[ "$(left)" == $1 ]] || { { [[ $XBOX_CHECK == 0 ]] || console_on; } && do_swap; } || set_left $1
     mode 0 0
   else
     set_left $1

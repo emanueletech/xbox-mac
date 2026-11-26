@@ -101,9 +101,10 @@ enum Mode: String, CaseIterable, Identifiable {
             await MainActor.run { self.refresh(then: why) }
         }
     }
-    // In "Xbox only" this window is not visible: if the console stays off for 30 s, go back to the Mac.
+    // When the console goes off, its part of the screen has no signal (and in "Xbox only" this window
+    // is not even visible): if it stays off for 30 s, go back to the Mac.
     func watchdog() {
-        guard mode == .xbox, !busy else { offInARow = 0; return }
+        guard mode == .xbox || mode == .split, !busy else { offInARow = 0; return }
         Task.detached {
             let on = run("console") == "on"
             await MainActor.run {
