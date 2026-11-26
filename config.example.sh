@@ -11,3 +11,6 @@ XBOX_IP=
 # If the Xbox half stays black, try the other HDMI value: some units number the two ports the other way round.
 XBOX_INPUT=17
 MAC_INPUT=16
+
+# 0 = do not check that the console is on before showing it (for a console the Mac cannot see on the network).
+XBOX_CHECK=1

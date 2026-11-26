@@ -38,7 +38,7 @@
 | 🔁 **Swap** | Swaps the two halves, and remembers the side you chose for next time. |
 | 🕹️ **Xbox only** | The Xbox takes the whole screen. If the console stays off for 30 seconds, the screen goes back to the Mac by itself. |
 | 🟢 **Xbox status** | Shows whether the console is on, read from the network. |
-| ⏻ **Turn on** | Wakes the console from Sleep, alone or together with a screen mode. The least tested part: if it does nothing on your console, please open an issue. |
+| ⏻ **Turn on** | Sends the console the SmartGlass power-on packet, alone or together with a screen mode. **Experimental:** it does not wake my own Series X yet, see [Troubleshooting](#-troubleshooting). |
 
 The window reads the real state of the monitor every time it opens, so it always shows what is on screen, also after you used the monitor's own buttons. English and Italian, following the system language.
 
@@ -47,7 +47,7 @@ The window reads the real state of the monitor every time it opens, so it always
 - **Philips 499P9H** with DDC/CI on (it is by default). Other Philips monitors of the same family may use the same codes: untested.
 - A Mac with **Apple Silicon** and **macOS 26** or later, plugged into the monitor's **USB-C** port.
 - The **Command Line Tools**: `xcode-select --install`. Xcode is not needed.
-- An **Xbox** on an HDMI port. For *Turn on*: the console on the same network as the Mac, with power mode set to **Sleep**.
+- An **Xbox** on an HDMI port, on the same network as the Mac: the app sees on the network whether it is on. The monitor refuses an input with no signal, so the two modes that show the Xbox need the console on.
 
 ## ▶ Quick start
 
@@ -60,7 +60,7 @@ cd xbox-mac
 `build.sh` compiles everything and installs **Xbox + Mac** into `/Applications`. Then, once:
 
 1. **Monitor.** In the monitor's own menu, open **PBP**, turn it on and set **PBP Input** to **USB-C**, then turn PBP off again. The right half cannot be set from the Mac: the monitor remembers this choice.
-2. **Xbox.** *Settings → General → Power options →* **Sleep**. In *Shutdown (energy saving)* the network is off and the console cannot be woken.
+2. **Xbox** (only for *Turn on*). *Settings → General → Power options →* **Sleep**: in *Shutdown (energy saving)* the network is off. Then *Settings → Devices & connections → Remote features*: enable remote features and, under *Xbox app preferences*, allow connections from any device.
 3. **Live ID.** With the console on, ask for its Live ID and put it in the settings file that `build.sh` created:
 
    ```sh
@@ -81,6 +81,7 @@ Open the app and pick a tile. The first time, macOS asks to let it find devices 
 | `XBOX_IP` | Its IP address. Optional: the console is reached by broadcast too. |
 | `XBOX_INPUT` | Monitor input of the Xbox: `17` HDMI 1, `18` HDMI 2. |
 | `MAC_INPUT` | Monitor input of the Mac: `16` USB-C, `15` DisplayPort. |
+| `XBOX_CHECK` | `0` skips the check that the console is on, for a console the Mac cannot see on the network. |
 
 If the Xbox half stays black with the console on, swap `17` and `18`: some units number the two HDMI ports the other way round.
 
@@ -116,8 +117,10 @@ Three things that cost an afternoon:
 
 - **Every write is sent twice.** On Apple Silicon the first I2C write of a burst is dropped.
 - **The monitor goes deaf for 2–3 seconds** while it changes mode, so the script waits for `A5` to confirm.
-- **Order matters.** Before leaving PBP the Mac is put on the left, or the single screen would show the Xbox.
-- **The right half cannot be read.** The script keeps track of it in `~/.config/xbox-mac/state` and flips it at every swap, after checking on `E0` that the swap really happened.
+- **A write can be acknowledged and still be lost** while the monitor is busy, so each one is repeated until the value reads back.
+- **PBP comes up with the current input on the left** and, on the right, the input the monitor remembers. Changing the left one afterwards shows the same picture on both halves for seconds. So the script keeps on the right whatever is *not* on the single screen, and swaps when the sides are the wrong way round: every picture on the way is a real split.
+- **The right half cannot be read.** The script keeps track of it in `~/.config/xbox-mac/state` and updates it at every swap, after checking on `E0` that the swap really happened.
+- **An input with no signal is refused.** With the console off the monitor ignores input changes and swaps, which is why the app checks the Xbox first.
 
 The Xbox is reached with the **SmartGlass** protocol on UDP 5050: a discovery request tells whether it is on (and its Live ID), a "power on" packet wakes it from Sleep.
 
@@ -131,7 +134,8 @@ The window is one SwiftUI file with Liquid Glass tiles, built with `swiftc` alon
 | The same picture on both halves | The script lost track of the right half, usually after a change made with the monitor's buttons. Tell it what the right half shows: `xm right mac` or `xm right xbox`, then pick *Xbox + Mac* again. |
 | The Xbox half is black | Swap `XBOX_INPUT` between `17` and `18`. |
 | The Xbox is always *Off* | Allow the app in *System Settings → Privacy & Security → Local Network*. |
-| *Turn on* does nothing | The console must be in **Sleep**, not *Shutdown*, and on the same network. |
+| "The Xbox is off: turn it on, then try again" | The monitor would refuse an input with no signal, so nothing was changed. Turn the console on and pick the mode again. If the console is on but the Mac cannot see it on the network, set `XBOX_CHECK=0`. |
+| *Turn on* does nothing | Known limit, not solved yet. Check **Sleep** mode and the two *Remote features* settings of step 2. On my Series X the console does not even answer a ping once it is off, and neither form of the power-on packet nor a classic Wake-on-LAN packet wakes it. If you know what it takes, please open an issue. |
 | The Mac drops to 30 Hz at full width | In the monitor's menu set *USB → USB-C setting* to **High Resolution**. |
 
 ## 🙏 Credits
@@ -157,7 +161,7 @@ App per Mac che comanda il monitor **Philips 499P9H** condiviso tra un Mac (USB-
 **Da fare una volta sola:**
 
 1. Nel menu del monitor, **PBP → Ingresso PBP → USB-C** (la metà destra non si imposta dal Mac: il monitor la ricorda), poi spegni di nuovo il PBP.
-2. Sulla Xbox, *Impostazioni → Generali → Opzioni di alimentazione →* **Sospensione**.
+2. Solo per accenderla dal Mac (funzione sperimentale, sulla mia console non va ancora): sulla Xbox, *Impostazioni → Generali → Opzioni di alimentazione →* **Sospensione**, e in *Dispositivi e connessioni → Funzionalità remote* attiva le funzionalità remote e consenti le connessioni da qualsiasi dispositivo.
 3. Con la console accesa, lancia `"/Applications/Xbox + Mac.app/Contents/Resources/monitor.sh" find` e copia il Live ID in `XBOX_ID` dentro `~/.config/xbox-mac/config.sh`.
 
 Al primo avvio macOS chiede il permesso per la rete locale: va concesso, altrimenti la Xbox risulta sempre spenta. Se la metà della Xbox resta nera, scambia `17` e `18` in `XBOX_INPUT`.

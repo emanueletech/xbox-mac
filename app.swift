@@ -39,13 +39,13 @@ enum Mode: String, CaseIterable, Identifiable {
     @Published var note = t("Reading the monitor…", "Leggo lo stato…")
     private var offInARow = 0
 
-    func refresh() {
-        busy = true; note = t("Reading the monitor…", "Leggo lo stato…")
+    func refresh(then after: String = "") {
+        busy = true; if after.isEmpty { note = t("Reading the monitor…", "Leggo lo stato…") }
         Task.detached {
             let s = run("status"), c = run("console"), sides = run("sides")
             await MainActor.run {
                 self.mode = Mode(rawValue: s); self.consoleOn = c == "on"; self.xboxLeft = sides != "mac-xbox"; self.busy = false
-                self.note = self.mode == nil ? t("The monitor is not answering: try again in a few seconds.", "Il monitor non risponde: riprova tra qualche secondo.") : ""
+                self.note = self.mode == nil ? t("The monitor is not answering: try again in a few seconds.", "Il monitor non risponde: riprova tra qualche secondo.") : after
             }
         }
     }
@@ -53,17 +53,17 @@ enum Mode: String, CaseIterable, Identifiable {
         guard m != mode, !busy else { return }
         mode = m; busy = true
         note = t("Switching to \(m.title(xboxLeft: xboxLeft))…", "Cambio schermo: \(m.title(xboxLeft: xboxLeft))…")
-        Task.detached { _ = run(m.rawValue); await MainActor.run { self.refresh() } }
+        Task.detached {
+            let off = run(m.rawValue) == "xbox-off"
+            await MainActor.run { self.refresh(then: off ? t("The Xbox is off: turn it on, then try again.", "La Xbox è spenta: accendila e riprova.") : "") }
+        }
     }
     func swap() {
         guard mode == .split, !busy else { return }
         busy = true; note = t("Swapping the two halves…", "Scambio i due lati…")
         Task.detached {
             let failed = run("swap") == "failed"
-            await MainActor.run {
-                self.refresh()
-                if failed { self.note = t("The monitor ignored the swap: try again.", "Il monitor ha ignorato lo scambio: riprova.") }
-            }
+            await MainActor.run { self.refresh(then: failed ? t("The monitor ignored the swap: try again.", "Il monitor ha ignorato lo scambio: riprova.") : "") }
         }
     }
     func wake() {
