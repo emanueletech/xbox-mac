@@ -145,11 +145,12 @@ struct Tile: View {
                 .foregroundStyle(Color.white.opacity(selected ? 1 : 0.6))
             }
             .frame(maxWidth: .infinity).padding(.vertical, 18)
+            // the ring is part of the label: an overlay outside the glass is not drawn on screen
+            .overlay { if selected { shape.strokeBorder(gradient, lineWidth: 2) } }
             .contentShape(shape)
         }
         .buttonStyle(Pressed())
         .glass(shape, tint: selected ? mode.colors[1].opacity(0.32) : nil, interactive: true)
-        .overlay { if selected { shape.strokeBorder(gradient, lineWidth: 2) } }
         .background { if selected { shape.fill(mode.colors[1]).blur(radius: 18).opacity(0.35) } }
         .animation(.easeInOut(duration: 0.25), value: selected)
     }
