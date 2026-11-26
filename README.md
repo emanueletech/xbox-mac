@@ -92,6 +92,11 @@ The sign-in is kept as a refresh token in your login keychain (item `xbox-mac`);
 | `XBOX_INPUT` | Monitor input of the Xbox: `17` HDMI 1, `18` HDMI 2. |
 | `MAC_INPUT` | Monitor input of the Mac: `16` USB-C, `15` DisplayPort. |
 | `XBOX_CHECK` | `0` skips the check that the console is on, for a console the Mac cannot see on the network. |
+| `THEME` | Look of the window: `glass` (default) or `sunset`. |
+
+<p align="center">
+  <img src="docs/screenshot-sunset.png" width="60%" alt="The sunset theme: evening sky, palm trees, neon colours" />
+</p>
 
 If the Xbox half stays black with the console on, swap `17` and `18`: some units number the two HDMI ports the other way round.
 

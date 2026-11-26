@@ -17,5 +17,8 @@ XBOX_IP=
 XBOX_INPUT=17
 MAC_INPUT=16
 
+# Look of the window: glass (default) or sunset (evening sky, palm trees, neon colours).
+THEME=glass
+
 # 0 = do not check that the console is on before showing it (for a console the Mac cannot see on the network).
 XBOX_CHECK=1

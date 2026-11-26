@@ -116,12 +116,66 @@ enum Mode: String, CaseIterable, Identifiable {
 }
 
 func hex(_ h: UInt32) -> Color { Color(red: Double((h >> 16) & 255) / 255, green: Double((h >> 8) & 255) / 255, blue: Double(h & 255) / 255) }
-let green = [hex(0x0e7a2a), hex(0x35d862)], violet = [hex(0x2f6bff), hex(0x9a5cff)]
-let faintEdge = Color.white.opacity(0.13), faintFill = Color.white.opacity(0.06)
+
+// Two looks, picked with THEME in the settings file: "glass" (default) and "sunset" (a warm evening sky,
+// palm trees, neon colours).
+let sunset = (arg("--theme") ?? run("theme")) == "sunset"
+let xboxColors = sunset ? [hex(0x00a99d), hex(0x35f0cd)] : [hex(0x0e7a2a), hex(0x35d862)]
+let macColors = sunset ? [hex(0xff2e93), hex(0xff8a45)] : [hex(0x2f6bff), hex(0x9a5cff)]
+let faintEdge = Color.white.opacity(sunset ? 0.22 : 0.13)
+let faintFill = sunset ? hex(0x1a0b3d).opacity(0.38) : Color.white.opacity(0.06)
+let backColor = sunset ? hex(0x1a0b3d) : hex(0x14151b)
+func titleFont(_ size: CGFloat) -> Font { .system(size: size, weight: sunset ? .heavy : .semibold) }
+
+struct Palm: Shape {
+    func path(in r: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * r.width, y: r.minY + y * r.height) }
+        var path = Path()
+        path.move(to: p(0.44, 1)); path.addQuadCurve(to: p(0.53, 0.33), control: p(0.40, 0.62))   // trunk
+        path.addLine(to: p(0.58, 0.33)); path.addQuadCurve(to: p(0.54, 1), control: p(0.50, 0.62)); path.closeSubpath()
+        let fronds: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [   // tip, outer curve, inner curve
+            (0.00, 0.54, 0.16, 0.08, 0.24, 0.25), (0.03, 0.26, 0.26, 0.04, 0.30, 0.19), (0.27, 0.02, 0.42, 0.05, 0.46, 0.17),
+            (0.80, 0.00, 0.62, 0.05, 0.67, 0.17), (1.00, 0.24, 0.80, 0.05, 0.78, 0.19), (0.98, 0.58, 0.90, 0.10, 0.80, 0.27),
+            (0.34, 0.52, 0.37, 0.25, 0.46, 0.37), (0.75, 0.54, 0.74, 0.27, 0.64, 0.38)]
+        for f in fronds {
+            path.move(to: p(0.55, 0.32)); path.addQuadCurve(to: p(f.0, f.1), control: p(f.2, f.3))
+            path.addQuadCurve(to: p(0.55, 0.32), control: p(f.4, f.5)); path.closeSubpath()
+        }
+        return path
+    }
+}
+
+struct Backdrop: View {
+    var body: some View {
+        if sunset {
+            GeometryReader { g in
+                let w = g.size.width, h = g.size.height, night = hex(0x150827)
+                ZStack {
+                    LinearGradient(stops: [.init(color: hex(0x1a0b3d), location: 0), .init(color: hex(0x4f1877), location: 0.36),
+                                           .init(color: hex(0xb8237f), location: 0.64), .init(color: hex(0xff6240), location: 0.86),
+                                           .init(color: hex(0xffc15e), location: 1)], startPoint: .top, endPoint: .bottom)
+                    Circle().fill(hex(0xffd36e).opacity(0.45)).frame(width: 320, height: 320).blur(radius: 50).position(x: w / 2, y: h - 10)
+                    Circle().fill(LinearGradient(colors: [hex(0xfff3b0), hex(0xff9a3d)], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 140, height: 140).position(x: w / 2, y: h - 8)
+                    Rectangle().fill(night).frame(height: 14).position(x: w / 2, y: h - 7)   // the shore
+                    Palm().fill(night).frame(width: 130, height: 180).position(x: 50, y: h - 96)
+                    Palm().fill(night).frame(width: 84, height: 118).position(x: 118, y: h - 64)
+                    Palm().fill(night).frame(width: 110, height: 152).scaleEffect(x: -1).position(x: w - 44, y: h - 82)
+                }
+            }
+        } else {
+            ZStack {
+                backColor
+                RadialGradient(colors: [xboxColors[1].opacity(0.30), .clear], center: .init(x: 0.12, y: 0.25), startRadius: 0, endRadius: 280)
+                RadialGradient(colors: [macColors[1].opacity(0.38), .clear], center: .init(x: 0.92, y: 0.2), startRadius: 0, endRadius: 300)
+            }
+        }
+    }
+}
 
 extension Mode {
     var colors: [Color] {
-        switch self { case .mac: violet; case .split: [green[1], violet[1]]; case .xbox: green }
+        switch self { case .mac: macColors; case .split: [xboxColors[1], macColors[1]]; case .xbox: xboxColors }
     }
 }
 
@@ -133,7 +187,7 @@ extension View {
             background { shape.fill(faintFill); if let tint { shape.fill(tint) } }
                 .overlay(shape.strokeBorder(faintEdge, lineWidth: 1))
         } else {
-            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
+            glassEffect(Glass.regular.tint(tint ?? (sunset ? faintFill : nil)).interactive(interactive), in: shape)
         }
     }
 }
@@ -154,10 +208,10 @@ struct MiniScreen: View {
             let gap: CGFloat = 2, w = (g.size.width - gap) / 2
             ZStack(alignment: .leading) {
                 if mode == .split {   // both halves are laid out by offset, so a swap slides them past each other
-                    half(green, "gamecontroller.fill").frame(width: w).offset(x: xboxLeft ? 0 : w + gap)
-                    half(violet, "apple.logo").frame(width: w).offset(x: xboxLeft ? w + gap : 0)
+                    half(xboxColors, "gamecontroller.fill").frame(width: w).offset(x: xboxLeft ? 0 : w + gap)
+                    half(macColors, "apple.logo").frame(width: w).offset(x: xboxLeft ? w + gap : 0)
                 } else {
-                    half(mode == .mac ? violet : green, mode == .mac ? "apple.logo" : "gamecontroller.fill")
+                    half(mode == .mac ? macColors : xboxColors, mode == .mac ? "apple.logo" : "gamecontroller.fill")
                 }
             }
             .animation(.spring(duration: 0.6, bounce: 0.3), value: xboxLeft)
@@ -183,7 +237,7 @@ struct Tile: View {
                 MiniScreen(mode: mode, xboxLeft: xboxLeft).frame(width: 104, height: 46).opacity(selected ? 1 : 0.7)
                 HStack(spacing: 5) {
                     if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
-                    Text(mode.title(xboxLeft: xboxLeft)).font(.system(size: 13, weight: .semibold))
+                    Text(mode.title(xboxLeft: xboxLeft)).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil)
                 }
                 .foregroundStyle(Color.white.opacity(selected ? 1 : 0.6))
             }
@@ -223,19 +277,19 @@ struct Content: View {
             let row = RoundedRectangle(cornerRadius: 18, style: .continuous)
             HStack(spacing: 12) {
                 Image(systemName: "xbox.logo").font(.system(size: 26))
-                    .foregroundStyle(m.consoleOn ? green[1] : Color.white.opacity(0.45))
+                    .foregroundStyle(m.consoleOn ? xboxColors[1] : Color.white.opacity(0.45))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Xbox").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Text("Xbox").font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil).foregroundStyle(.white)
                     Text(m.consoleOn ? t("On", "Accesa") : t("Off", "Spenta")).font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(m.consoleOn ? green[1] : Color.white.opacity(0.5))
+                        .foregroundStyle(m.consoleOn ? xboxColors[1] : Color.white.opacity(0.5))
                 }
                 Spacer()
                 if !m.signedIn {
-                    pill(t("Sign in", "Accedi"), "person.crop.circle", violet) { m.signIn() }
+                    pill(t("Sign in", "Accedi"), "person.crop.circle", macColors) { m.signIn() }
                 } else if m.consoleOn {
                     pill(t("Turn off", "Spegni"), "power", [Color.white.opacity(0.16), Color.white.opacity(0.22)]) { m.power(on: false) }
                 } else {
-                    pill(t("Turn on", "Accendi"), "power", green) { m.power(on: true) }
+                    pill(t("Turn on", "Accendi"), "power", xboxColors) { m.power(on: true) }
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -246,7 +300,7 @@ struct Content: View {
                 Image(systemName: "arrow.left.arrow.right").font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.75)).frame(width: 30)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t("Sides", "Lati")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Text(t("Sides", "Lati")).font(titleFont(13)).italic(sunset).textCase(sunset ? .uppercase : nil).foregroundStyle(.white)
                     Text(m.xboxLeft ? t("Xbox left · Mac right", "Xbox a sinistra · Mac a destra") : t("Mac left · Xbox right", "Mac a sinistra · Xbox a destra"))
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.5))
                 }
@@ -254,7 +308,7 @@ struct Content: View {
                 Button { m.swap() } label: {
                     Text(t("Swap", "Scambia")).font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(LinearGradient(colors: violet, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
+                        .background(LinearGradient(colors: macColors, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
                 }
                 .buttonStyle(Pressed()).disabled(!canSwap).opacity(canSwap ? 1 : 0.4)
             }
@@ -267,16 +321,16 @@ struct Content: View {
             }
             .frame(height: 16)
         }
-        .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, 16)
+        .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, sunset ? 92 : 16)
         .frame(width: 470)
-        .background {
-            ZStack {
-                hex(0x14151b)
-                RadialGradient(colors: [green[1].opacity(0.30), .clear], center: .init(x: 0.12, y: 0.25), startRadius: 0, endRadius: 280)
-                RadialGradient(colors: [violet[1].opacity(0.38), .clear], center: .init(x: 0.92, y: 0.2), startRadius: 0, endRadius: 300)
+        .overlay(alignment: .top) {
+            if sunset {   // a wordmark in the title bar
+                Text("XBOX + MAC").font(.system(size: 19, weight: .black)).italic().kerning(1.5)
+                    .foregroundStyle(LinearGradient(colors: [hex(0xff4fa3), hex(0xff8a45), hex(0xffd36e)], startPoint: .leading, endPoint: .trailing))
+                    .shadow(color: hex(0xff2e93).opacity(0.7), radius: 8).padding(.top, 11)
             }
-            .ignoresSafeArea()
         }
+        .background { Backdrop().ignoresSafeArea() }
     }
 }
 
@@ -314,7 +368,7 @@ struct Root: View {
     let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
     var body: some View {
         Content(m: m)
-            .containerBackground(hex(0x14151b), for: .window)
+            .containerBackground(backColor, for: .window)
             .preferredColorScheme(.dark)
             .onAppear { m.refresh(); selfTest(m) }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
