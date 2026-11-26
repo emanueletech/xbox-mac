@@ -82,7 +82,10 @@ split() {
     mode 512 256 || return 1
     # Right as PBP comes up the monitor still listens, then the Mac's video link re-syncs and it is
     # out of reach for seconds: the swap goes out in that gap, unchecked, and is checked afterwards.
-    [[ -n "$l" && "$l" != $RIGHT && "$l" != $want ]] && "$D" setnow F6 1 2>/dev/null && early=$l
+    if [[ -n "$l" && "$l" != $RIGHT ]]; then
+      [[ "$l" == $want ]] && return 0   # already the right way round: no need to wait for the monitor to answer again
+      "$D" setnow F6 1 2>/dev/null && early=$l
+    fi
   fi
   l=$(left)
   [[ -n "$early" && "$l" != $early ]] && { RIGHT=$early; save; }            # the early swap happened
