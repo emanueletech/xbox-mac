@@ -22,14 +22,19 @@ func run(_ command: String) -> String {
 enum Mode: String, CaseIterable, Identifiable {
     case mac, split, xbox
     var id: String { rawValue }
-    var title: String {
-        switch self { case .mac: t("Mac only", "Solo Mac"); case .split: "Xbox + Mac"; case .xbox: t("Xbox only", "Solo Xbox") }
+    func title(xboxLeft: Bool = true) -> String {
+        switch self {
+        case .mac: t("Mac only", "Solo Mac")
+        case .split: xboxLeft ? "Xbox + Mac" : "Mac + Xbox"
+        case .xbox: t("Xbox only", "Solo Xbox")
+        }
     }
 }
 
 @MainActor final class Model: ObservableObject {
     @Published var mode: Mode? = nil
     @Published var consoleOn = false
+    @Published var xboxLeft = true
     @Published var busy = true
     @Published var note = t("Reading the monitor…", "Leggo lo stato…")
     private var offInARow = 0
@@ -37,17 +42,29 @@ enum Mode: String, CaseIterable, Identifiable {
     func refresh() {
         busy = true; note = t("Reading the monitor…", "Leggo lo stato…")
         Task.detached {
-            let s = run("status"), c = run("console")
+            let s = run("status"), c = run("console"), sides = run("sides")
             await MainActor.run {
-                self.mode = Mode(rawValue: s); self.consoleOn = c == "on"; self.busy = false
+                self.mode = Mode(rawValue: s); self.consoleOn = c == "on"; self.xboxLeft = sides != "mac-xbox"; self.busy = false
                 self.note = self.mode == nil ? t("The monitor is not answering: try again in a few seconds.", "Il monitor non risponde: riprova tra qualche secondo.") : ""
             }
         }
     }
     func set(_ m: Mode) {
         guard m != mode, !busy else { return }
-        mode = m; busy = true; note = t("Switching to \(m.title)…", "Cambio schermo: \(m.title)…")
+        mode = m; busy = true
+        note = t("Switching to \(m.title(xboxLeft: xboxLeft))…", "Cambio schermo: \(m.title(xboxLeft: xboxLeft))…")
         Task.detached { _ = run(m.rawValue); await MainActor.run { self.refresh() } }
+    }
+    func swap() {
+        guard mode == .split, !busy else { return }
+        busy = true; note = t("Swapping the two halves…", "Scambio i due lati…")
+        Task.detached {
+            let failed = run("swap") == "failed"
+            await MainActor.run {
+                self.refresh()
+                if failed { self.note = t("The monitor ignored the swap: try again.", "Il monitor ha ignorato lo scambio: riprova.") }
+            }
+        }
     }
     func wake() {
         busy = true; note = t("Turning the Xbox on…", "Accendo la Xbox…")
@@ -115,10 +132,12 @@ struct Pressed: ButtonStyle {
 // A miniature monitor showing how the screen will be shared
 struct MiniScreen: View {
     let mode: Mode
+    var xboxLeft = true
     var body: some View {
         HStack(spacing: 2) {
-            if mode != .mac { half(green, "gamecontroller.fill") }
+            if mode != .mac && xboxLeft { half(green, "gamecontroller.fill") }
             if mode != .xbox { half(violet, "apple.logo") }
+            if mode == .split && !xboxLeft { half(green, "gamecontroller.fill") }
         }
         .padding(3)
         .background(Color.black, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -131,16 +150,17 @@ struct MiniScreen: View {
 }
 
 struct Tile: View {
-    let mode: Mode, selected: Bool, action: () -> Void
+    let mode: Mode, selected: Bool, xboxLeft: Bool, action: () -> Void
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        let gradient = LinearGradient(colors: mode.colors, startPoint: .bottomLeading, endPoint: .topTrailing)
+        let colors = mode == .split && !xboxLeft ? Array(mode.colors.reversed()) : mode.colors
+        let gradient = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
         Button(action: action) {
             VStack(spacing: 12) {
-                MiniScreen(mode: mode).frame(width: 104, height: 46).opacity(selected ? 1 : 0.7)
+                MiniScreen(mode: mode, xboxLeft: xboxLeft).frame(width: 104, height: 46).opacity(selected ? 1 : 0.7)
                 HStack(spacing: 5) {
                     if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
-                    Text(mode.title).font(.system(size: 13, weight: .semibold))
+                    Text(mode.title(xboxLeft: xboxLeft)).font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(Color.white.opacity(selected ? 1 : 0.6))
             }
@@ -163,7 +183,7 @@ struct Content: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 12) {
                     ForEach(Mode.allCases) { mode in
-                        Tile(mode: mode, selected: m.mode == mode) { m.set(mode) }
+                        Tile(mode: mode, selected: m.mode == mode, xboxLeft: m.xboxLeft) { m.set(mode) }
                     }
                 }
             }
@@ -191,6 +211,26 @@ struct Content: View {
             .padding(.horizontal, 16).padding(.vertical, 12)
             .glass(row)
 
+            let canSwap = m.mode == .split && !m.busy
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.left.arrow.right").font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.75)).frame(width: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t("Sides", "Lati")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Text(m.xboxLeft ? t("Xbox left · Mac right", "Xbox a sinistra · Mac a destra") : t("Mac left · Xbox right", "Mac a sinistra · Xbox a destra"))
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.5))
+                }
+                Spacer()
+                Button { m.swap() } label: {
+                    Text(t("Swap", "Scambia")).font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(LinearGradient(colors: violet, startPoint: .bottomLeading, endPoint: .topTrailing), in: Capsule())
+                }
+                .buttonStyle(Pressed()).disabled(!canSwap).opacity(canSwap ? 1 : 0.4)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .glass(row)
+
             HStack(spacing: 8) {
                 if m.busy { ProgressView().controlSize(.small) }
                 Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(0.6))
@@ -210,7 +250,7 @@ struct Content: View {
     }
 }
 
-// Testing without clicks: `XboxMac --snapshot out.png [--set mac|split|xbox] [--lang en|it] [--wake 1] [--off 1]`
+// Testing without clicks: `XboxMac --snapshot out.png [--set mac|split|xbox] [--swap 1] [--lang en|it] [--wake 1] [--off 1]`
 // runs the action, saves a picture of the content and quits (--off only pretends the Xbox is off, in the picture).
 // Every flag takes a value: AppKit reads a bare word after a flag as a file to open, and no window appears.
 @MainActor func selfTest(_ m: Model) {
@@ -231,6 +271,7 @@ struct Content: View {
     @MainActor func act() {
         if m.busy { after(1, act); return }
         if let v = arg("--set"), let mode = Mode(rawValue: v) { m.set(mode) }
+        if args.contains("--swap") { m.swap() }
         if args.contains("--wake") { m.wake() }
         after(1, shoot)
     }

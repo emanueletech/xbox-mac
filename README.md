@@ -35,6 +35,7 @@
 |---|---|
 | 🍎 **Mac only** | The Mac takes the whole screen, 5120×1440. |
 | 🎮 **Xbox + Mac** | Picture-by-picture: Xbox on the left, Mac on the right, each one a sharp 2560×1440. |
+| 🔁 **Swap** | Swaps the two halves, and remembers the side you chose for next time. |
 | 🕹️ **Xbox only** | The Xbox takes the whole screen. If the console stays off for 30 seconds, the screen goes back to the Mac by itself. |
 | 🟢 **Xbox status** | Shows whether the console is on, read from the network. |
 | ⏻ **Turn on** | Wakes the console from Sleep, alone or together with a screen mode. The least tested part: if it does nothing on your console, please open an issue. |
@@ -90,7 +91,9 @@ Everything the window does is one script, usable from the Terminal, a keyboard s
 ```sh
 alias xm='"/Applications/Xbox + Mac.app/Contents/Resources/monitor.sh"'
 xm split      # mac | split | xbox
+xm swap       # swap the two halves (in split mode)
 xm status     # mac, split, xbox or unknown
+xm sides      # xbox-mac or mac-xbox, left to right
 xm console    # on | off
 xm wake       # turn the Xbox on
 xm find       # consoles that are on: IP, name, Live ID
@@ -107,12 +110,14 @@ The Mac talks to the monitor over **DDC/CI** through the USB-C cable, using the 
 | `A5` | Window mode. Write `512` for PBP, `0` for one screen. It reads back `256` / `0`: the only state the monitor reports reliably. |
 | `60` | Input of the left window, or of the whole screen. |
 | `E0` | That same input, read-only, numbered 1–4 (HDMI 1, HDMI 2, DisplayPort, USB-C). |
+| `F6` | Write `1` to swap the two windows. PBP only. |
 
 Three things that cost an afternoon:
 
 - **Every write is sent twice.** On Apple Silicon the first I2C write of a burst is dropped.
 - **The monitor goes deaf for 2–3 seconds** while it changes mode, so the script waits for `A5` to confirm.
 - **Order matters.** Before leaving PBP the Mac is put on the left, or the single screen would show the Xbox.
+- **The right half cannot be read.** The script keeps track of it in `~/.config/xbox-mac/state` and flips it at every swap, after checking on `E0` that the swap really happened.
 
 The Xbox is reached with the **SmartGlass** protocol on UDP 5050: a discovery request tells whether it is on (and its Live ID), a "power on" packet wakes it from Sleep.
 
@@ -123,7 +128,7 @@ The window is one SwiftUI file with Liquid Glass tiles, built with `swiftc` alon
 | Symptom | Fix |
 |---|---|
 | "The monitor is not answering" | Wait a few seconds and reopen: it does not answer while it changes mode. Check that DDC/CI is on in the monitor's menu. |
-| The Mac shows up on both halves | The right half is set to the same input as the left: set **PBP Input** in the monitor's menu (step 1). |
+| The same picture on both halves | The script lost track of the right half, usually after a change made with the monitor's buttons. Tell it what the right half shows: `xm right mac` or `xm right xbox`, then pick *Xbox + Mac* again. |
 | The Xbox half is black | Swap `XBOX_INPUT` between `17` and `18`. |
 | The Xbox is always *Off* | Allow the app in *System Settings → Privacy & Security → Local Network*. |
 | *Turn on* does nothing | The console must be in **Sleep**, not *Shutdown*, and on the same network. |
@@ -145,7 +150,7 @@ An independent project, not affiliated with Philips, TP Vision, Microsoft or App
 
 ## 🇮🇹 Italiano
 
-App per Mac che comanda il monitor **Philips 499P9H** condiviso tra un Mac (USB-C) e una Xbox (HDMI): con un clic mette **solo il Mac**, **Xbox + Mac** affiancati (Xbox a sinistra, Mac a destra) o **solo la Xbox**, mostra se la console è accesa e la accende. L'interfaccia è in italiano se il Mac è in italiano.
+App per Mac che comanda il monitor **Philips 499P9H** condiviso tra un Mac (USB-C) e una Xbox (HDMI): con un clic mette **solo il Mac**, **Xbox + Mac** affiancati (Xbox a sinistra, Mac a destra, con un tasto per scambiare i lati) o **solo la Xbox**, mostra se la console è accesa e la accende. L'interfaccia è in italiano se il Mac è in italiano.
 
 **Installazione:** servono un Mac Apple Silicon con macOS 26 o successivo e i Command Line Tools (`xcode-select --install`). Poi `git clone https://github.com/emanueletech/xbox-mac.git`, `cd xbox-mac`, `./build.sh`: l'app finisce in Applicazioni.
 
