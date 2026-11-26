@@ -46,10 +46,53 @@ enum Mode: String, CaseIterable, Identifiable {
     func chooseBackground() {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]
         panel.message = t("Choose a picture for the background", "Scegli un'immagine per lo sfondo")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        UserDefaults.standard.set(url.path, forKey: "background"); picture = NSImage(contentsOf: url)
+        if panel.runModal() == .OK, let url = panel.url { setBackground(url) }
     }
-    func removeBackground() { UserDefaults.standard.set("", forKey: "background"); picture = nil }
+    func setBackground(_ url: URL) {
+        guard let image = NSImage(contentsOf: url) else { return }
+        UserDefaults.standard.set(url.path, forKey: "background"); picture = image
+        anchor = CGPoint(x: 0.5, y: 0.5); zoom = 1
+    }
+    func removeBackground() { UserDefaults.standard.set("", forKey: "background"); picture = nil; adjusting = false }
+    // A picture dropped on the window: a file is used where it is, anything else (a picture dragged out of
+    // a browser, say) is saved in Application Support first.
+    nonisolated func drop(_ providers: [NSItemProvider]) -> Bool {
+        guard let p = providers.first else { return false }
+        if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = p.loadObject(ofClass: URL.self) { url, _ in
+                if let url { Task { @MainActor in self.setBackground(url) } }
+            }
+            return true
+        }
+        guard p.hasItemConformingToTypeIdentifier(UTType.image.identifier) else { return false }
+        _ = p.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+            guard let data else { return }
+            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("xbox-mac")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent("background")
+            if (try? data.write(to: file)) != nil { Task { @MainActor in self.setBackground(file) } }
+        }
+        return true
+    }
+    // Where the picture sits: `anchor` says which part shows when it is larger than the window (0 = left/top
+    // edge, 1 = right/bottom edge), `zoom` enlarges it. Both are set by hand in the adjusting mode.
+    @Published var anchor = CGPoint(x: UserDefaults.standard.object(forKey: "bgX") as? Double ?? 0.5,
+                                    y: UserDefaults.standard.object(forKey: "bgY") as? Double ?? 0.5) {
+        didSet { UserDefaults.standard.set(anchor.x, forKey: "bgX"); UserDefaults.standard.set(anchor.y, forKey: "bgY") }
+    }
+    @Published var zoom: Double = UserDefaults.standard.object(forKey: "bgZoom") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(zoom, forKey: "bgZoom") }
+    }
+    @Published var adjusting = false
+    var dragStart: CGPoint? = nil
+    func pan(_ move: CGSize, in size: CGSize) {
+        guard let picture else { return }
+        let start = dragStart ?? anchor; dragStart = start
+        let scale = max(size.width / picture.size.width, size.height / picture.size.height) * zoom
+        let spareX = picture.size.width * scale - size.width, spareY = picture.size.height * scale - size.height
+        anchor = CGPoint(x: spareX > 1 ? min(1, max(0, start.x - move.width / spareX)) : 0.5,
+                         y: spareY > 1 ? min(1, max(0, start.y - move.height / spareY)) : 0.5)
+    }
     // How see-through the glass is, from the slider in the window: 0 clear ... 1 dark. Kept in the app's preferences.
     @Published var glass: Double = Double(arg("--glass") ?? "") ?? (UserDefaults.standard.object(forKey: "glass") as? Double ?? 0.3) {
         didSet { UserDefaults.standard.set(glass, forKey: "glass") }
@@ -146,16 +189,46 @@ extension Mode {
 
 struct Backdrop: View {
     let picture: NSImage?
+    var anchor = CGPoint(x: 0.5, y: 0.5), zoom = 1.0
     var body: some View {
         if let picture {
-            GeometryReader { g in
-                Image(nsImage: picture).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
+            GeometryReader { g in   // fills the window, then is enlarged by `zoom` and shifted by `anchor`
+                let w = g.size.width, h = g.size.height
+                let scale = max(w / picture.size.width, h / picture.size.height) * zoom
+                let pw = picture.size.width * scale, ph = picture.size.height * scale
+                Image(nsImage: picture).resizable().frame(width: pw, height: ph)
+                    .offset(x: -(pw - w) * anchor.x, y: -(ph - h) * anchor.y)
+                    .frame(width: w, height: h, alignment: .topLeading).clipped()
             }
         } else {
             ZStack {
                 backColor
                 RadialGradient(colors: [xboxColors[1].opacity(0.30), .clear], center: .init(x: 0.12, y: 0.25), startRadius: 0, endRadius: 280)
                 RadialGradient(colors: [macColors[1].opacity(0.38), .clear], center: .init(x: 0.92, y: 0.2), startRadius: 0, endRadius: 300)
+            }
+        }
+    }
+}
+
+// The adjusting mode: the controls step aside, dragging moves the picture and a slider enlarges it.
+struct Adjust: View {
+    @ObservedObject var m: Model
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.001).contentShape(Rectangle())
+                    .gesture(DragGesture().onChanged { m.pan($0.translation, in: g.size) }.onEnded { _ in m.dragStart = nil })
+                HStack(spacing: 10) {
+                    Image(systemName: "hand.draw").help(t("Drag the picture to move it", "Trascina l'immagine per spostarla"))
+                    Text(t("Drag to move", "Trascina per spostare")).font(.system(size: 12, weight: .medium))
+                    Image(systemName: "minus.magnifyingglass").padding(.leading, 6)
+                    Slider(value: $m.zoom, in: 1...3).controlSize(.small).frame(width: 110)
+                    Image(systemName: "plus.magnifyingglass")
+                    Button(t("Done", "Fine")) { m.adjusting = false }.buttonStyle(.borderedProminent).controlSize(.small).padding(.leading, 6)
+                }
+                .foregroundStyle(.white).padding(.horizontal, 16).frame(height: 44)
+                .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), level: 0.7)
+                .padding(.bottom, 16)
             }
         }
     }
@@ -308,28 +381,36 @@ struct Content: View {
                 Text(m.note).font(.callout).foregroundStyle(Color.white.opacity(m.picture != nil ? 0.95 : 0.6))
                     .shadow(color: .black.opacity(m.picture != nil ? 0.6 : 0), radius: 3)   // it sits straight on the picture
                 Spacer(minLength: 0)
-                if !snapshotting {   // the Liquid Glass slider, as in System Settings: clear on the left, dark on the right
-                    Image(systemName: "square.on.square").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
-                    Slider(value: $m.glass, in: 0...1).controlSize(.mini).frame(width: 110)
-                        .help(t("Liquid Glass: how see-through the controls are", "Liquid Glass: quanto sono trasparenti i comandi"))
-                    Image(systemName: "square.fill.on.square.fill").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.7))
-                        .padding(.trailing, 8)
+                if !snapshotting {   // on glass of their own, to be seen on any picture
+                    HStack(spacing: 7) {
+                        // the Liquid Glass slider, as in System Settings: clear on the left, dark on the right
+                        Image(systemName: "square.on.square").font(.system(size: 11))
+                        Slider(value: $m.glass, in: 0...1).controlSize(.mini).frame(width: 100)
+                            .help(t("Liquid Glass: how see-through the controls are", "Liquid Glass: quanto sono trasparenti i comandi"))
+                        Image(systemName: "square.fill.on.square.fill").font(.system(size: 11))
+                        Menu {
+                            Button(t("Choose a background…", "Scegli uno sfondo…")) { m.chooseBackground() }
+                            if m.picture != nil {
+                                Button(t("Move and enlarge the background", "Sposta e ingrandisci lo sfondo")) { m.adjusting = true }
+                                Button(t("Remove the background", "Togli lo sfondo")) { m.removeBackground() }
+                            }
+                        } label: { Image(systemName: "photo").font(.system(size: 13, weight: .medium)) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help(t("Background: choose a picture here, or drop one on the window", "Sfondo: scegli un'immagine qui, oppure trascinala sulla finestra"))
+                        .padding(.leading, 6)
+                    }
+                    .foregroundStyle(Color.white.opacity(0.85)).padding(.horizontal, 12).frame(height: 30)
+                    .glass(RoundedRectangle(cornerRadius: 15, style: .continuous), level: max(m.glass, 0.45))
                 }
-                if !snapshotting { Menu {
-                    Button(t("Choose a background…", "Scegli uno sfondo…")) { m.chooseBackground() }
-                    if m.picture != nil { Button(t("Remove the background", "Togli lo sfondo")) { m.removeBackground() } }
-                } label: {
-                    Image(systemName: "photo").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.white.opacity(0.75))
-                        .shadow(color: .black.opacity(m.picture != nil ? 0.6 : 0), radius: 3)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(t("Background", "Sfondo")) }
             }
-            .frame(height: 18)
+            .frame(height: 30)
         }
-        .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, 16)
+        .opacity(m.adjusting ? 0 : 1).allowsHitTesting(!m.adjusting)
+        .padding(.horizontal, 20).padding(.top, 44).padding(.bottom, 12)
         .frame(width: 470)
-        .background { Backdrop(picture: m.picture).ignoresSafeArea() }
+        .overlay { if m.adjusting { Adjust(m: m) } }
+        .background { Backdrop(picture: m.picture, anchor: m.anchor, zoom: m.zoom).ignoresSafeArea() }
+        .onDrop(of: [UTType.fileURL, UTType.image], isTargeted: nil) { m.drop($0) }
     }
 }
 
