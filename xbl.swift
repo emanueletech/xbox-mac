@@ -7,6 +7,7 @@
 //   xbl logout
 // Settings come from the environment: XBL_CLIENT_ID (an app registered with Microsoft, see the README),
 // XBL_CLIENT_SECRET (only if that app has one), XBL_REDIRECT (default http://localhost:8888/auth/callback).
+// XBL_DEBUG=1 prints Xbox Live's raw answer to a wake or off on stderr.
 // The refresh token is kept in the login keychain, written and read with /usr/bin/security.
 import Foundation
 
@@ -87,7 +88,12 @@ func power(_ command: String, _ liveID: String) -> Never {
     let body: [String: Any] = ["destination": "Xbox", "type": "Power", "command": command, "sessionId": UUID().uuidString.lowercased(),
                                "sourceId": "com.microsoft.smartglass", "parameters": [[String: String]()], "linkedXboxId": liveID]
     let (code, d) = http("https://xccs.xboxlive.com/commands", headers: xccs(authorization()), body: try? JSONSerialization.data(withJSONObject: body))
-    say(code == 200 ? "ok" : "error: Xbox Live answered \(code) \(String(decoding: d, as: UTF8.self).prefix(160))")
+    if env["XBL_DEBUG"] != nil { FileHandle.standardError.write(Data("\(code) ".utf8) + d + Data("\n".utf8)) }
+    guard code == 200 else { say("error: Xbox Live answered \(code) \(String(decoding: d, as: UTF8.self).prefix(160))") }
+    // A 200 only means Xbox Live took the request: whether the console got it is in status.errorCode.
+    let status = json(d)["status"] as? [String: Any] ?? [:]
+    let outcome = status["errorCode"] as? String ?? "OK"
+    say(outcome == "OK" ? "ok" : "error: the console did not take the command (\(outcome)) \(status["errorMessage"] as? String ?? "")")
 }
 
 // Waits on the redirect address for the browser to come back with the sign-in code.
