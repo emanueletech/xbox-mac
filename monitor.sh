@@ -74,16 +74,18 @@ off() { # the screen goes back to the Mac first, while the console still gives a
 console_on() { "$D" xboxstatus $XBOX_IP; }
 # The monitor refuses an input that has no signal, so the modes that show the Xbox need it on:
 # this wakes it and waits for it. XBOX_CHECK=0 skips the check, for a console the Mac cannot see on the network.
+# When it fails it prints xbox-off, or Xbox Live's reason ("error: ...") if the wake itself failed.
 need_xbox() {
   [[ $XBOX_CHECK == 0 ]] && { wake >/dev/null &!; return 0; }
   console_on && return 0
-  wake >/dev/null || return 1
+  local why
+  why=$(wake) || { [[ "$why" == error:* ]] && echo "$why" || echo xbox-off; return 1; }
   for i in {1..15}; do sleep 1; console_on && { sleep 3; return 0; }; done   # about 35 s
-  return 1
+  echo xbox-off; return 1
 }
 sides() { [[ $XBOX_SIDE == left ]] && echo xbox-mac || echo mac-xbox; }
 split() {
-  need_xbox || { echo xbox-off; return 1; }
+  need_xbox || return 1
   local want=mac l early; [[ $XBOX_SIDE == left ]] && want=xbox
   if [[ "$(a5)" != 256 ]]; then
     l=$(left)   # read now: it stays on the left when PBP comes on
@@ -110,7 +112,7 @@ single() { # $1 = mac | xbox. Leaves the other one on the right half, ready for 
   fi
 }
 mac() { single mac; }
-xbox() { need_xbox || { echo xbox-off; return 1; }; single xbox; }
+xbox() { need_xbox || return 1; single xbox; }
 swap() {
   [[ "$(a5)" == 256 ]] || { echo not-split; return 1; }
   do_swap || { echo failed; return 1; }

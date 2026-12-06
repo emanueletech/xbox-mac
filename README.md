@@ -149,7 +149,8 @@ The window is one SwiftUI file with Liquid Glass tiles, built with `swiftc` alon
 | The Xbox is always *Off* | Allow the app in *System Settings → Privacy & Security → Local Network*. |
 | "The Xbox is off: turn it on, then try again" | The monitor would refuse an input with no signal, so nothing was changed. Turn the console on and pick the mode again. If the console is on but the Mac cannot see it on the network, set `XBOX_CHECK=0`. |
 | The Xbox row only shows **Sign in** | `XBL_CLIENT_ID` is empty, or the sign-in was never done: see [Turning the Xbox on and off](#-turning-the-xbox-on-and-off). |
-| *Turn on* does nothing | The console must be in **Sleep**, with remote features enabled, and signed in with the same Microsoft account. A console in *Shutdown (energy saving)* cannot be reached. |
+| *Turn on* does nothing | The console must be in **Sleep**, with remote features enabled, and signed in with the same Microsoft account. A console in *Shutdown (energy saving)* cannot be reached. `XBL_DEBUG=1 xm wake` prints Xbox Live's full answer. |
+| "Xbox Live cannot reach the console" | Xbox Live took the command but could not push it to the sleeping console (`ErrorCallingWNS`): that channel goes stale now and then. Turn the console on by hand and off again from the app; if it still fails, hold its power button for 10 seconds and unplug it for 30. |
 | The Mac drops to 30 Hz at full width | In the monitor's menu set *USB → USB-C setting* to **High Resolution**. |
 
 ## 🙏 Credits
@@ -177,4 +178,4 @@ App per Mac che comanda il monitor **Philips 499P9H** condiviso tra un Mac (USB-
 1. Nel menu del monitor, **PBP → Ingresso PBP → USB-C** (la metà destra non si imposta dal Mac: il monitor la ricorda), poi spegni di nuovo il PBP.
 2. Per accendere e spegnere la Xbox dal Mac: sulla console *Impostazioni → Generali → Opzioni risparmio energia →* **Sospensione** e *Dispositivi e connessioni → Funzionalità remote →* **Abilita funzionalità remote**. Con la console accesa, lancia `"/Applications/Xbox + Mac.app/Contents/Resources/monitor.sh" find` e copia il Live ID in `XBOX_ID` dentro `~/.config/xbox-mac/config.sh`. Poi serve il *client ID* di un'app registrata presso Microsoft in `XBL_CLIENT_ID` (vedi la sezione in inglese) e un accesso con il tasto **Accedi** dell'app: l'accensione passa da Xbox Live, perché le console attuali non si svegliano più dalla rete di casa.
 
-Al primo avvio macOS chiede il permesso per la rete locale: va concesso, altrimenti la Xbox risulta sempre spenta. Se la metà della Xbox resta nera, scambia `17` e `18` in `XBOX_INPUT`.
+Al primo avvio macOS chiede il permesso per la rete locale: va concesso, altrimenti la Xbox risulta sempre spenta. Se la metà della Xbox resta nera, scambia `17` e `18` in `XBOX_INPUT`. Se l'app dice che *Xbox Live non raggiunge la console*, accendi la Xbox a mano e rispegnila dall'app: da lì torna ad accendersi.
