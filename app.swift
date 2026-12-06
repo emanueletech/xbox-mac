@@ -20,6 +20,16 @@ func run(_ command: String) -> String {
     return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+// Why turning the console on or off failed, from xbl's "error: ..." line.
+func xboxLive(_ answer: String) -> String {
+    // Xbox Live took the command but could not push it to the console: its channel goes stale now and then.
+    if answer.contains("ErrorCallingWNS") {
+        return t("Xbox Live cannot reach the console. Turn it on by hand and off again from here, then it wakes again.",
+                 "Xbox Live non raggiunge la console. Accendila a mano e rispegnila da qui: poi torna ad accendersi.")
+    }
+    return "Xbox Live: " + answer.replacingOccurrences(of: "error: ", with: "")
+}
+
 enum Mode: String, CaseIterable, Identifiable {
     case mac, split, xbox
     var id: String { rawValue }
@@ -120,8 +130,10 @@ enum Mode: String, CaseIterable, Identifiable {
         mode = m; busy = true
         note = t("Switching to \(m.title(xboxLeft: xboxLeft))…", "Cambio schermo: \(m.title(xboxLeft: xboxLeft))…")
         Task.detached {
-            let off = run(m.rawValue) == "xbox-off"
-            await MainActor.run { self.refresh(then: off ? t("The Xbox is off: turn it on, then try again.", "La Xbox è spenta: accendila e riprova.") : "") }
+            let answer = run(m.rawValue)
+            let why = answer == "xbox-off" ? t("The Xbox is off: turn it on, then try again.", "La Xbox è spenta: accendila e riprova.")
+                : answer.hasPrefix("error: ") ? xboxLive(answer) : ""
+            await MainActor.run { self.refresh(then: why) }
         }
     }
     func swap() {
@@ -150,7 +162,7 @@ enum Mode: String, CaseIterable, Identifiable {
             case "not-signed-in": t("Sign in to Xbox Live first.", "Prima accedi a Xbox Live.")
             case "no-id": t("Set XBOX_ID in ~/.config/xbox-mac/config.sh first.", "Imposta prima XBOX_ID in ~/.config/xbox-mac/config.sh.")
             case "no-client-id": t("Set XBL_CLIENT_ID in ~/.config/xbox-mac/config.sh first.", "Imposta prima XBL_CLIENT_ID in ~/.config/xbox-mac/config.sh.")
-            default: "Xbox Live: " + answer.replacingOccurrences(of: "error: ", with: "")
+            default: xboxLive(answer)
             }
             await MainActor.run { self.refresh(then: why) }
         }
